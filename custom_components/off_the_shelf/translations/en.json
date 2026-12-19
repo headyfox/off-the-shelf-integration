@@ -1,0 +1,92 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Off the Shelf",
+        "description": "In Off the Shelf, go to Settings > Other apps and create a key. Home Assistant will pick movies and vote as you.",
+        "data": {"url": "Address", "api_key": "Key"},
+        "data_description": {
+          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095 or https://movies.example.com",
+          "api_key": "It starts with ots_ and is only shown once, when you create it"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "data": {"url": "Address", "api_key": "Key"},
+        "data_description": {
+          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095 or https://movies.example.com",
+          "api_key": "Create a new one in Off the Shelf under Settings > Other apps if you no longer have it"
+        }
+      },
+      "reauth_confirm": {
+        "title": "The key stopped working",
+        "description": "Off the Shelf at {url} no longer accepts the key for {name}. If it was cancelled, create a new one there under Settings > Other apps. If not, {name} may need to sign in to Off the Shelf again, and the old key will then work.",
+        "data": {"api_key": "Key"},
+        "data_description": {"api_key": "It starts with ots_"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Off the Shelf didn't answer at that address. Check the address and port, and that its container is running.",
+      "invalid_auth": "Off the Shelf didn't accept that key. Check that you copied all of it, and that it hasn't been cancelled.",
+      "invalid_url": "That doesn't look like an address. It should be like 192.168.1.20:8095 or https://movies.example.com",
+      "needs_https": "Off the Shelf only accepts keys over a secure address from outside your home. Use its https address.",
+      "redirected": "That address sends visitors to another one. Use the address your browser ends up at, usually the one that starts with https.",
+      "too_old": "That version of Off the Shelf doesn't have keys yet. Update it to 0.3.0 or newer.",
+      "unknown": "Off the Shelf had a problem. Check its container's log."
+    },
+    "abort": {
+      "already_configured": "This person is already connected. Their address and key have been updated.",
+      "reauth_successful": "The new key works.",
+      "reconfigure_successful": "The connection was changed.",
+      "someone_else": "That key belongs to someone else. To add another person, add the integration again instead."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vote": {
+        "name": "Vote",
+        "state": {
+          "idle": "No vote",
+          "your_turn": "Your turn",
+          "waiting": "Waiting",
+          "agreed": "Agreed",
+          "no_match": "Nothing left to choose"
+        },
+        "state_attributes": {
+          "person": {"name": "With"},
+          "movie": {"name": "Movie"},
+          "year": {"name": "Year"},
+          "minutes": {"name": "Minutes"}
+        }
+      },
+      "tonight": {
+        "name": "Tonight's movie",
+        "state_attributes": {
+          "person": {"name": "With"},
+          "year": {"name": "Year"},
+          "minutes": {"name": "Minutes"}
+        }
+      }
+    }
+  },
+  "services": {
+    "pick": {
+      "name": "Pick a movie",
+      "description": "Picks a movie and gives it back as a response, for a script or automation to use.",
+      "fields": {
+        "config_entry_id": {"name": "Person", "description": "Whose movies to pick from."},
+        "together": {"name": "Together", "description": "Pick from the movies of everyone they share with."},
+        "genre": {"name": "Genre", "description": "Only this genre, spelled as in Off the Shelf."},
+        "length": {"name": "Longest", "description": "Only movies up to this many minutes."},
+        "decade": {"name": "Decade", "description": "Only movies from this decade, such as 1990."},
+        "unwatched": {"name": "Not seen yet", "description": "Only movies that haven't been watched."}
+      }
+    }
+  },
+  "exceptions": {
+    "key_refused": {"message": "Off the Shelf no longer accepts the key."},
+    "cannot_update": {"message": "Couldn't get the latest from Off the Shelf: {reason}"},
+    "cannot_pick": {"message": "Off the Shelf couldn't pick a movie: {reason}"},
+    "not_connected": {"message": "That person isn't connected to Off the Shelf right now."}
+  }
+}

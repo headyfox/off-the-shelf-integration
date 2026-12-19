@@ -1,0 +1,91 @@
+"""Talks to an Off the Shelf container, with a key made in its settings."""
+
+from typing import Any
+
+from aiohttp import ClientError, ClientSession, ClientTimeout
+from yarl import URL
+
+
+class OffTheShelfError(Exception):
+    """Off the Shelf answered, but couldn't do what was asked. The text is its own explanation."""
+
+
+class CannotConnect(OffTheShelfError):
+    """Nothing answered, or something that isn't Off the Shelf did."""
+
+
+class KeyRefused(OffTheShelfError):
+    """The key was cancelled, or its owner has to sign in to Off the Shelf again."""
+
+
+class NeedsHttps(OffTheShelfError):
+    """Keys are only accepted over https from outside the home network."""
+
+
+class Redirected(OffTheShelfError):
+    """The address sends visitors somewhere else. The key isn't sent along, so that address has to be used."""
+
+
+class TooOld(OffTheShelfError):
+    """This version of Off the Shelf doesn't have keys yet."""
+
+
+def clean_url(typed: str) -> str:
+    """Tidy up an address the way people type it. Raises ValueError if it can't be one."""
+    typed = typed.strip()
+    url = URL(typed if "://" in typed else f"http://{typed}")
+    if url.scheme not in ("http", "https") or not url.host:
+        raise ValueError("not a web address")
+    return str(url.origin())
+
+
+class OffTheShelf:
+    """One container, as seen by the owner of one key."""
+
+    def __init__(self, session: ClientSession, url: str, key: str) -> None:
+        """Remember where it is and how to get in."""
+        self._session = session
+        self._url = url
+        self._key = key
+
+    async def _ask(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            async with self._session.request(
+                "GET" if body is None else "POST",
+                f"{self._url}/api/{path}",
+                json=body,
+                headers={"Authorization": f"Bearer {self._key}"},
+                allow_redirects=False,
+                # Looking through several streaming services can take a while
+                timeout=ClientTimeout(total=60 if path == "pick" else 15),
+            ) as response:
+                if 300 <= response.status < 400:
+                    raise Redirected(response.headers.get("Location", ""))
+                data = await response.json()
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise CannotConnect(str(err) or type(err).__name__) from err
+        if not isinstance(data, dict):
+            raise CannotConnect("unexpected answer")
+        if response.status == 401:
+            raise KeyRefused(data.get("error", ""))
+        if response.status == 403 and path == "status":
+            raise NeedsHttps(data.get("error", ""))
+        if response.status >= 400:
+            raise OffTheShelfError(data.get("error") or f"error {response.status}")
+        return data
+
+    async def status(self) -> dict[str, Any]:
+        """Who the key belongs to, who they share with, and their streaming services."""
+        data = await self._ask("status")
+        if "me" not in data:
+            # Before 0.3.0, keys were ignored, so the answer is the one for someone who isn't signed in
+            raise TooOld if "signedIn" in data else CannotConnect("not Off the Shelf")
+        return data
+
+    async def votes(self) -> list[dict[str, Any]]:
+        """Votes in progress."""
+        return (await self._ask("votes"))["votes"]
+
+    async def pick(self, who: str | None, filters: dict[str, Any]) -> dict[str, Any]:
+        """Pick a movie. Without who, for the key's owner."""
+        return await self._ask("pick", {"filters": filters} | ({"who": who} if who else {}))
