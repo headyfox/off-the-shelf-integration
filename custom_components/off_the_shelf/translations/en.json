@@ -6,7 +6,7 @@
         "description": "In Off the Shelf, go to Settings > Other apps and create a key. Home Assistant will pick movies and vote as you.",
         "data": {"url": "Address", "api_key": "Key"},
         "data_description": {
-          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095 or https://movies.example.com",
+          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095. If it has an https address, you can use that too",
           "api_key": "It starts with ots_ and is only shown once, when you create it"
         }
       },
@@ -14,7 +14,7 @@
         "title": "Change the connection",
         "data": {"url": "Address", "api_key": "Key"},
         "data_description": {
-          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095 or https://movies.example.com",
+          "url": "Where you open Off the Shelf, such as 192.168.1.20:8095. If it has an https address, you can use that too",
           "api_key": "Create a new one in Off the Shelf under Settings > Other apps if you no longer have it"
         }
       },
@@ -28,7 +28,7 @@
     "error": {
       "cannot_connect": "Off the Shelf didn't answer at that address. Check the address and port, and that its container is running.",
       "invalid_auth": "Off the Shelf didn't accept that key. Check that you copied all of it, and that it hasn't been cancelled.",
-      "invalid_url": "That doesn't look like an address. It should be like 192.168.1.20:8095 or https://movies.example.com",
+      "invalid_url": "That doesn't look like an address. It should be like 192.168.1.20:8095, or the same as in your browser's address bar.",
       "needs_https": "Off the Shelf only accepts keys over a secure address from outside your home. Use its https address.",
       "redirected": "That address sends visitors to another one. Use the address your browser ends up at, usually the one that starts with https.",
       "too_old": "That version of Off the Shelf doesn't have keys yet. Update it to 0.3.0 or newer.",
