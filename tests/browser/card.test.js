@@ -25,13 +25,13 @@ const socket = token => new Promise((resolve, reject) => {
   };
 });
 
-let browser, sam, tablet, alex;
+let browser, sam, tablet, alex, samShelf;
 const shelf = async (path, session, body) => { const r = await fetch(`${OTS}/api/${path}`, {method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: {'Content-Type': 'application/json', 'X-Session': session || ''}}); return r.json(); };
 before(async () => {
   for (const user of ['sam', 'alex']) {
     const {session} = await shelf('login', '', {user, password: 'correct'});
     await shelf('me', session, {share: true, name: user === 'sam' ? 'Sam' : 'Alex'});
-    if (user === 'alex') alex = session; else sam = session;
+    if (user === 'alex') alex = session; else sam = samShelf = session;
   }
   const {key} = await shelf('keys/new', sam, {name: 'Home Assistant', household: true});
   const {auth_code} = await ask(`${HA}/api/onboarding/users`, {body: {client_id: CLIENT, name: 'Sam', username: 'sam', password: 'a long password', language: 'en'}});
@@ -108,7 +108,7 @@ test('voting', async () => {
 
   // Alex sends one back from the app, and Sam answers on the card
   const {movie} = await shelf('pick', alex, {filters: {where: ['library']}});
-  const status = await shelf('status', alex), samId = status.people.find(p => p.name === 'Sam').id;
+  const samId = (await shelf('status', samShelf)).me.id;
   await shelf('votes/send', alex, {to: samId, movie: movie.id, specific: true, filters: {}});
   await vote.getByText('Alex wants to watch this').waitFor({timeout: 45000});
   assert.equal(await vote.locator('h2').innerText(), movie.title);

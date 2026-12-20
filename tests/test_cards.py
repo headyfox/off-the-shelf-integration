@@ -172,7 +172,8 @@ async def test_votes_on_a_shared_account(hass, ask, hass_admin_user, aioclient_m
     hass_admin_user.name = "Tablet"
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{URL}/api/votes?as={SAM}", json={"votes": [_view("theirs", movie=None, other="Alex")]})
-    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": [_view("yours")]})
+    poster = MOVIE | {"poster": f"api/poster/{SAM}/m1?tag=x"}
+    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": [_view("yours", movie=poster)]})
     answer = await ask("votes")
     assert answer["shared"] is True
     [vote] = answer["votes"]

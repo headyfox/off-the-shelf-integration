@@ -97,9 +97,9 @@ class OffTheShelf:
         """End a vote, or clear tonight's movie. A key for everyone without as_id does it for both people."""
         await self._ask("votes/end", {"id": vote}, as_id)
 
-    async def trailer(self, ids: list[str], tmdb: int | None, *, as_id: str | None = None) -> str | None:
+    async def trailer(self, ids: list[str], tmdb: str | None, *, as_id: str | None = None) -> str | None:
         """A YouTube video that plays, if there is one."""
-        query = {"ids": ",".join(ids)} | ({"tmdb": str(tmdb)} if tmdb else {})
+        query = {"ids": ",".join(ids)} | ({"tmdb": tmdb} if tmdb else {})
         return (await self._ask("trailer", None, as_id, **query)).get("id")
 
     async def pick(self, filters: dict[str, Any], *, together: bool, as_id: str | None = None) -> dict[str, Any]:

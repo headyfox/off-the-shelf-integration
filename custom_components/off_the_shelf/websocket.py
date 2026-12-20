@@ -225,7 +225,7 @@ async def _end(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict
         probatio.Required("type"): f"{DOMAIN}/trailer",
         probatio.Required("person"): str,
         probatio.Optional("trailers", default=list): [str],
-        probatio.Optional("tmdb"): probatio.Any(int, None),
+        probatio.Optional("tmdb"): probatio.Any(int, str, None),
     }
 )
 @websocket_api.async_response
@@ -233,7 +233,8 @@ async def _end(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict
 async def _trailer(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
     """Where to watch the trailer."""
     ids = [video for video in msg["trailers"] if YOUTUBE.match(video)][:3]
-    found = await person.coordinator.api.trailer(ids, msg.get("tmdb"), as_id=person.as_id)
+    tmdb = str(msg.get("tmdb") or "")
+    found = await person.coordinator.api.trailer(ids, tmdb if tmdb.isdigit() else None, as_id=person.as_id)
     return {"url": f"https://www.youtube.com/watch?v={found}" if found and YOUTUBE.match(found) else None}
 
 
