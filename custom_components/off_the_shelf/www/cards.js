@@ -15,7 +15,7 @@ const safe = link => /^https?:\/\//i.test(link || '') ? link : '';
 const TOGETHER = 'together';
 
 const STYLE = `
-  :host{display:block;height:100%}
+  :host{display:block;height:100%;color:var(--primary-text-color)}
   ha-card{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-height:300px;box-sizing:border-box;overflow:hidden;container-type:inline-size;isolation:isolate}
   [hidden]{display:none!important}
   .art{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
@@ -235,5 +235,175 @@ if (!customElements.get('off-the-shelf-picker')) customElements.define('off-the-
 window.customCards ||= [];
 if (!window.customCards.some(card => card.type === 'off-the-shelf-picker')) window.customCards.push({
   type: 'off-the-shelf-picker', name: 'Off the Shelf picker', description: 'Pick a random movie, and send it to someone to vote on.',
+  documentationURL: 'https://github.com/headyfox/off-the-shelf-integration',
+});
+
+// The vote card. It shows the vote that needs something first: an answer, then tonight's movie.
+const VOTE_STYLE = `
+  ha-card{min-height:0;justify-content:flex-start}
+  ha-card.movie{min-height:300px;justify-content:flex-end}
+  .quiet{display:flex;align-items:center;gap:12px;padding:14px 16px;min-height:28px}
+  .quiet ha-icon{color:var(--secondary-text-color);flex:none}
+  .quiet p{color:var(--secondary-text-color)}
+  .ask{font-weight:600}
+  .turn{position:absolute;top:12px;left:12px;padding:6px 12px;border-radius:8px;background:#000c;color:#fff;font-weight:700}
+  .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;width:100%}
+  .choice{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:0;padding:0;border:0;background:none;color:inherit;text-align:left}
+  .choice img,.choice .blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--secondary-background-color)}
+  .choice span{font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+  .choice small{opacity:.8;font-weight:400}
+`;
+const ORDER = ['yours', 'agreed', 'none', 'theirs'];
+
+class OffTheShelfVote extends HTMLElement {
+  #hass; #parts; #votes = null; #shared = false; #trouble = ''; #says = ''; #busy = false; #looking = null;
+  #asked = 0; #seen = ''; #timer; #trailers = new Map();
+
+  static getStubConfig(){ return {}; }
+  setConfig(config){ this.#draw(); }
+  getCardSize(){ return this.#vote && this.#vote.state !== 'theirs' ? 7 : 1; }
+  getGridOptions(){ return {columns: 12, min_columns: 6, rows: 'auto'}; }
+
+  set hass(hass){
+    const first = !this.#hass;
+    this.#hass = hass;
+    // Anything the integration updates may mean the vote moved on
+    const now = Object.values(hass.entities || {}).filter(e => e.platform === 'off_the_shelf').map(e => hass.states[e.entity_id]?.last_updated).join();
+    if (first || now !== this.#seen) { this.#seen = now; this.#load(); }
+  }
+  connectedCallback(){
+    this.#draw();
+    this.#timer = setInterval(() => { if (!document.hidden && this.#hass?.connected) this.#load(); }, 30000);
+  }
+  disconnectedCallback(){ clearInterval(this.#timer); }
+
+  get #vote(){ return this.#votes?.[0] || null; }
+  #ask(type, more = {}){ return this.#hass.callWS({type: `off_the_shelf/${type}`, ...more}); }
+
+  async #load(){
+    if (!this.#hass) return;
+    const asked = ++this.#asked;
+    try {
+      const {votes, connected, shared} = await this.#ask('votes');
+      if (asked !== this.#asked || this.#busy) return;
+      const before = this.#vote;
+      this.#votes = votes; this.#shared = shared;
+      this.#trouble = connected ? '' : 'Off the Shelf isn’t connected. Check it under Settings > Devices & services.';
+      if (before?.id !== this.#vote?.id || before?.state !== this.#vote?.state) { this.#looking = null; this.#says = ''; }
+    } catch { if (asked === this.#asked) this.#trouble = 'Couldn’t reach the Off the Shelf integration. Reload the page to try again.'; }
+    this.#draw();
+  }
+  async #act(type, more){
+    const v = this.#vote;
+    this.#busy = true; this.#says = ''; this.#draw();
+    try { await this.#ask(type, {person: v.person, vote: v.id, ...more}); this.#looking = null; }
+    catch (err) { this.#says = err?.message || 'That didn’t work. Try again.'; }
+    this.#busy = false; this.#asked++;
+    await this.#load();
+  }
+  async #trailer(m){
+    const key = `${this.#vote.person} ${m.id}`;
+    if (this.#trailers.has(key) || (!m.trailers?.length && !m.tmdb)) return;
+    this.#trailers.set(key, null);
+    try {
+      const {url} = await this.#ask('trailer', {person: this.#vote.person, trailers: m.trailers || [], tmdb: m.tmdb || null});
+      this.#trailers.set(key, safe(url) || null); this.#draw();
+    } catch {}
+  }
+
+  #build(){
+    const p = this.#parts = {
+      art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}), turn: el('div', {className: 'turn'}),
+      quietIcon: el('ha-icon'), quietText: el('p'),
+      space: el('div', {className: 'space'}), ask: el('p', {className: 'ask'}), title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}),
+      overview: el('p', {className: 'overview'}), choices: el('div', {className: 'choices'}), says: el('p', {className: 'says', role: 'status'}), buttons: el('div', {className: 'row'}),
+      credit: el('p', {className: 'credit', textContent: 'Streaming availability from JustWatch, details from TMDB.'}),
+    };
+    p.art.onerror = () => { p.art.hidden = true; };
+    p.quiet = el('div', {className: 'quiet'}, p.quietIcon, p.quietText);
+    p.inside = el('div', {className: 'inside'}, p.space, p.ask, p.title, p.facts, p.overview, p.choices, p.says, p.buttons, p.credit);
+    p.card = el('ha-card', {}, p.art, p.shade, p.turn, p.quiet, p.inside);
+    this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE + VOTE_STYLE}), p.card);
+  }
+  #facts(m){
+    const place = m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in the library';
+    return [m.year, m.minutes && time(m.minutes), m.rating, place].filter(Boolean).join(', ');
+  }
+  #buttons(list){
+    const key = JSON.stringify(list.map(b => [b.text, b.href || '', !!b.main]));
+    const p = this.#parts;
+    if (p.buttons.dataset.key !== key) {
+      p.buttons.dataset.key = key;
+      p.buttons.replaceChildren(...list.map(b => b.href
+        ? el('a', {className: 'button', href: b.href, target: '_blank', rel: 'noopener noreferrer', textContent: b.text})
+        : el('button', {type: 'button', className: b.main ? 'main' : '', textContent: b.text})));
+    }
+    [...p.buttons.children].forEach((x, i) => { if (!list[i].href) { x.onclick = list[i].run; x.disabled = this.#busy; } });
+  }
+  #quiet(icon, text){
+    const p = this.#parts;
+    p.quiet.hidden = false; p.inside.hidden = p.turn.hidden = p.art.hidden = p.shade.hidden = true;
+    p.card.classList.remove('movie');
+    p.quietIcon.setAttribute('icon', icon); p.quietText.textContent = text;
+  }
+
+  #draw(){
+    if (!this.#parts) this.#build();
+    const p = this.#parts, v = this.#vote;
+    if (this.#trouble) return this.#quiet('mdi:alert-circle-outline', this.#trouble);
+    if (!this.#votes) return this.#quiet('mdi:thumbs-up-down', 'Looking for votes…');
+    if (!v) return this.#quiet('mdi:thumbs-up-down', 'No votes going on.');
+    if (v.state === 'theirs') {
+      const what = v.titles.length > 1 ? ` to choose from ${and(v.titles)}` : v.movie ? ` to vote on ${v.movie.title}` : ' to vote';
+      return this.#quiet('mdi:timer-sand', `Waiting for ${v.with}${what}.`);
+    }
+    const several = v.state === 'yours' && v.options && !this.#looking, m = this.#looking || (several ? null : v.movie);
+    p.quiet.hidden = true; p.inside.hidden = false;
+    p.card.classList.toggle('movie', !!m); p.card.classList.toggle('busy', this.#busy);
+    const art = m && (m.backdrop || m.poster) || '';
+    if (p.art.getAttribute('src') !== art) { p.art.hidden = !art; art ? p.art.src = art : p.art.removeAttribute('src'); }
+    p.shade.hidden = !m;
+    p.turn.hidden = !this.#shared || v.state !== 'yours'; p.turn.textContent = `${v.name}’s turn`;
+    p.space.hidden = !m && p.turn.hidden;
+
+    const who = this.#shared ? `${v.name} and ${v.with}` : `You and ${v.with}`;
+    p.ask.textContent = v.state === 'agreed' ? `Tonight’s movie. ${who} both said yes` : v.state === 'none' ? '' :
+      several ? '' : this.#looking ? `One of ${v.with}’s ideas` : v.wanted ? `${v.with} wants to watch this` : 'How about this one?';
+    p.ask.hidden = !p.ask.textContent;
+    p.title.textContent = several ? `${v.with} has ${v.options.length} ideas for tonight` : v.state === 'none' ? `${who} didn’t find a match` : m?.title || '';
+    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
+    p.overview.textContent = m?.overview || ''; p.overview.hidden = !m?.overview;
+    p.says.textContent = this.#says;
+    p.credit.hidden = !m?.services;
+
+    // the options, side by side
+    p.choices.hidden = !several;
+    const ids = several ? v.options.map(o => o.id).join() : '';
+    if (p.choices.dataset.ids !== ids) {
+      p.choices.dataset.ids = ids;
+      p.choices.replaceChildren(...(several ? v.options : []).map(o => {
+        const picture = o.poster ? el('img', {src: o.poster, alt: ''}) : el('div', {className: 'blank'});
+        if (o.poster) picture.onerror = () => picture.replaceWith(el('div', {className: 'blank'}));
+        return el('button', {type: 'button', className: 'choice', onclick: () => { this.#looking = o; this.#draw(); this.#parts.title.focus(); }},
+          picture, el('span', {}, o.title, el('br'), el('small', {textContent: [o.year, o.minutes && time(o.minutes)].filter(Boolean).join(', ')})));
+      }));
+    }
+    for (const b of p.choices.children) b.disabled = this.#busy;
+
+    if (m) this.#trailer(m);
+    const trailer = m && this.#trailers.get(`${v.person} ${m.id}`), link = safe(m?.link);
+    const extra = [trailer && {text: 'Trailer', href: trailer}].filter(Boolean);
+    const buttons = v.state === 'agreed' ? [link && {text: m.services ? 'Where to stream it' : 'Open it', href: link}, ...extra, {text: 'Clear', run: () => this.#act('end')}]
+      : v.state === 'none' ? [{text: 'OK', main: true, run: () => this.#act('end')}]
+      : several ? [{text: v.options.length === 2 ? 'Neither of these' : 'None of these', run: () => this.#act('answer', {yes: false, movie: null})}]
+      : this.#looking ? [{text: 'Choose this one', main: true, run: () => this.#act('answer', {yes: true, movie: m.id})}, ...extra, {text: 'Back to the others', run: () => { this.#looking = null; this.#draw(); }}]
+      : [{text: 'Yes', main: true, run: () => this.#act('answer', {yes: true, movie: m.id})}, {text: 'No', run: () => this.#act('answer', {yes: false, movie: m.id})}, ...extra];
+    this.#buttons(buttons.filter(Boolean));
+  }
+}
+
+if (!customElements.get('off-the-shelf-vote')) customElements.define('off-the-shelf-vote', OffTheShelfVote);
+if (!window.customCards.some(card => card.type === 'off-the-shelf-vote')) window.customCards.push({
+  type: 'off-the-shelf-vote', name: 'Off the Shelf vote', description: 'Vote on movies, see tonight’s movie, and clear it.',
   documentationURL: 'https://github.com/headyfox/off-the-shelf-integration',
 });

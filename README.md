@@ -2,7 +2,7 @@
 
 Connects Home Assistant to [Off the Shelf](https://github.com/headyfox/off-the-shelf), which picks a random movie and lets two people vote on it.
 
-> **Work in progress.** It connects, follows votes, and has a dashboard card for picking a movie. A card for voting comes next.
+> **Work in progress.** It connects, follows votes, and has dashboard cards for picking a movie and for voting.
 
 ## What you need
 
@@ -30,6 +30,18 @@ It picks a movie, remembers your filters, and can send the movie to someone to v
 
 - **On your own account**, it picks as you. It recognizes you when your name is the same in Home Assistant and Off the Shelf. If it isn't, go to **Settings > Devices & services > Off the Shelf > Configure**, and choose whose account is whose.
 - **On an account you share**, such as a wall tablet's, it has a button for each person.
+
+## The vote card
+
+Search for **Off the Shelf vote** in the same way. It shows whatever needs you first:
+
+- **Your turn:** the movie, with **Yes** and **No**. With two or three options, they're side by side. Tap one to see it, then **Choose this one**, or pass on them all.
+- **Tonight's movie:** with **Open it**, the trailer, and **Clear**. Clearing it tells the other person, as in the app.
+- **Waiting, or nothing going on:** one quiet line.
+
+On your own account it votes as you. On a shared one, it votes as whoever's turn it is, and says whose turn that is.
+
+To clear tonight's movie from an automation, use the **Clear tonight's movie** action. It does nothing if there isn't one.
 
 If you keep your dashboards' resources in YAML, add `/off_the_shelf/cards.js` there as a module.
 

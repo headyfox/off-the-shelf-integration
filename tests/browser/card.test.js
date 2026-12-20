@@ -25,13 +25,13 @@ const socket = token => new Promise((resolve, reject) => {
   };
 });
 
-let browser, sam, tablet, alex;
+let browser, sam, tablet, alex, samShelf;
 const shelf = async (path, session, body) => { const r = await fetch(`${OTS}/api/${path}`, {method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: {'Content-Type': 'application/json', 'X-Session': session || ''}}); return r.json(); };
 before(async () => {
   for (const user of ['sam', 'alex']) {
     const {session} = await shelf('login', '', {user, password: 'correct'});
     await shelf('me', session, {share: true, name: user === 'sam' ? 'Sam' : 'Alex'});
-    if (user === 'alex') alex = session; else sam = session;
+    if (user === 'alex') alex = session; else sam = samShelf = session;
   }
   const {key} = await shelf('keys/new', sam, {name: 'Home Assistant', household: true});
   const {auth_code} = await ask(`${HA}/api/onboarding/users`, {body: {client_id: CLIENT, name: 'Sam', username: 'sam', password: 'a long password', language: 'en'}});
@@ -96,4 +96,34 @@ test('on a shared tablet', async () => {
   await page.screenshot({path: 'tablet.png'});
   await card.getByRole('button', {name: 'Together'}).click(); await card.locator('.main').click(); await picked(card);
   assert.equal(await card.getByRole('button', {name: /^Send/}).count(), 0);
+});
+
+test('voting', async () => {
+  const {page} = await open(sam, {width: 390, height: 844});
+  const save = async cards => { const call = await socket(sam.access_token); await call('lovelace/config/save', {url_path: 'movie-night', config: {views: [{title: 'Movies', type: 'sections', max_columns: 1, sections: [{type: 'grid', cards}]}]}}); call.close(); };
+  await save([{type: 'custom:off-the-shelf-vote'}, {type: 'custom:off-the-shelf-picker'}]);
+  await page.reload();
+  const vote = page.locator('off-the-shelf-vote');
+  await vote.getByText(/Waiting for Alex to vote on|No votes going on/).waitFor();
+
+  // Alex sends one back from the app, and Sam answers on the card
+  const {movie} = await shelf('pick', alex, {filters: {where: ['library']}});
+  const samId = (await shelf('status', samShelf)).me.id;
+  await shelf('votes/send', alex, {to: samId, movie: movie.id, specific: true, filters: {}});
+  await vote.getByText('Alex wants to watch this').waitFor({timeout: 45000});
+  assert.equal(await vote.locator('h2').innerText(), movie.title);
+  await page.screenshot({path: 'vote.png'});
+  await vote.getByRole('button', {name: 'Yes'}).click();
+  await vote.getByText('Tonight’s movie. You and Alex both said yes').waitFor();
+  assert.equal((await shelf('votes', alex)).votes[0].state, 'agreed');
+  await page.screenshot({path: 'tonight.png'});
+
+  // cleared by an automation
+  const call = await socket(sam.access_token), [entry] = await call('config_entries/get', {domain: 'off_the_shelf'});
+  await call('call_service', {domain: 'off_the_shelf', service: 'clear', service_data: {config_entry_id: entry.entry_id}});
+  call.close();
+  await vote.getByText('No votes going on.').waitFor({timeout: 45000});
+  const {votes: [note]} = await shelf('votes', alex);
+  assert.deepEqual([note.state, note.by], ['cleared', 'Home Assistant']);
+  await save([{type: 'custom:off-the-shelf-picker'}]);
 });

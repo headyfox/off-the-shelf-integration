@@ -27,6 +27,9 @@ PICK = probatio.Schema(
 )
 
 
+CLEAR = probatio.Schema({probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string})
+
+
 def _coordinator(hass: HomeAssistant, entry_id: str) -> OffTheShelfCoordinator:
     entry = hass.config_entries.async_get_entry(entry_id)
     if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
@@ -72,7 +75,23 @@ async def _pick(call: ServiceCall) -> ServiceResponse:
     return {"movie": _shown(movie) if movie else None, "problem": problem or None}
 
 
+async def _clear(call: ServiceCall) -> None:
+    """Clears tonight's movie, if there is one. Both people are told, as when someone clears it in the app."""
+    coordinator = _coordinator(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    await coordinator.async_refresh()
+    if (tonight := coordinator.data.tonight) is None:
+        return
+    try:
+        await coordinator.api.end(tonight.id)
+    except OffTheShelfError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="cannot_clear", translation_placeholders={"reason": str(err)}
+        ) from err
+    await coordinator.async_request_refresh()
+
+
 @callback
 def add_actions(hass: HomeAssistant) -> None:
     """Add the actions to Home Assistant."""
     hass.services.async_register(DOMAIN, "pick", _pick, schema=PICK, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "clear", _clear, schema=CLEAR)

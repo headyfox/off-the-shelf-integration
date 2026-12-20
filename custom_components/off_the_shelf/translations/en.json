@@ -97,12 +97,20 @@
         "decade": {"name": "Decade", "description": "Only movies from this decade, such as 1990."},
         "unwatched": {"name": "Not seen yet", "description": "Only movies that haven't been watched."}
       }
+    },
+    "clear": {
+      "name": "Clear tonight's movie",
+      "description": "Clears the movie you both said yes to, as Clear does in the app. Does nothing if there isn't one.",
+      "fields": {
+        "config_entry_id": {"name": "Connection", "description": "Which Off the Shelf connection to use."}
+      }
     }
   },
   "exceptions": {
     "key_refused": {"message": "Off the Shelf no longer accepts the key."},
     "cannot_update": {"message": "Couldn't get the latest from Off the Shelf: {reason}"},
     "cannot_pick": {"message": "Off the Shelf couldn't pick a movie: {reason}"},
+    "cannot_clear": {"message": "Off the Shelf couldn't clear tonight's movie: {reason}"},
     "not_connected": {"message": "That connection to Off the Shelf isn't working right now."},
     "no_such_person": {"message": "This connection can't pick for {name}. It can for: {people}."}
   }

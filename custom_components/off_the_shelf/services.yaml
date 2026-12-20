@@ -35,3 +35,10 @@ pick:
     unwatched:
       selector:
         boolean:
+clear:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: off_the_shelf
