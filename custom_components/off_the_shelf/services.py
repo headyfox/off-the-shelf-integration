@@ -50,7 +50,8 @@ async def _pick(call: ServiceCall) -> ServiceResponse:
             translation_domain=DOMAIN, translation_key="cannot_pick", translation_placeholders={"reason": str(err)}
         ) from err
     movie = answer.get("movie")
-    return {"movie": _shown(movie) if movie else None, "problem": answer.get("problem") or answer.get("trouble") or None}
+    problem = answer.get("problem") or answer.get("trouble")
+    return {"movie": _shown(movie) if movie else None, "problem": problem or None}
 
 
 @callback

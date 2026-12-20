@@ -48,7 +48,9 @@ class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
             raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="key_refused") from err
         except OffTheShelfError as err:
             raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="cannot_update", translation_placeholders={"reason": str(err)}
+                translation_domain=DOMAIN,
+                translation_key="cannot_update",
+                translation_placeholders={"reason": str(err)},
             ) from err
         votes.sort(key=lambda vote: URGENCY.index(vote["state"]) if vote["state"] in URGENCY else len(URGENCY))
         return OffTheShelfData(status, votes)
