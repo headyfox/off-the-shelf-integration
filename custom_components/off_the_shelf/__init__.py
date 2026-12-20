@@ -7,9 +7,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import OffTheShelf
+from .blueprints import add_blueprints
 from .const import DOMAIN
 from .coordinator import OffTheShelfCoordinator, OffTheShelfEntry
-from .blueprints import add_blueprints
 from .frontend import add_cards, remove_cards, serve_cards
 from .services import add_actions
 from .websocket import add_commands
