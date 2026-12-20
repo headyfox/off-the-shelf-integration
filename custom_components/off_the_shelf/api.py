@@ -48,7 +48,9 @@ class OffTheShelf:
         self._url = url
         self._key = key
 
-    async def _ask(self, path: str, body: dict[str, Any] | None = None, as_id: str | None = None, **query: str) -> dict[str, Any]:
+    async def _ask(
+        self, path: str, body: dict[str, Any] | None = None, as_id: str | None = None, **query: str
+    ) -> dict[str, Any]:
         try:
             async with self._session.request(
                 "GET" if body is None else "POST",

@@ -1,7 +1,7 @@
 """What the dashboard cards rely on."""
 
-from pytest_homeassistant.common import MockConfigEntry, MockUser
 import pytest
+from pytest_homeassistant.common import MockConfigEntry, MockUser
 
 from custom_components.off_the_shelf.const import CONF_ACCOUNTS, DOMAIN
 from custom_components.off_the_shelf.frontend import CARDS_URL
@@ -65,6 +65,7 @@ async def test_picking_and_sending(hass, ask, answers, hass_admin_user, aioclien
     client = await hass_client_no_auth()
     picture = await client.get(shown["backdrop"])
     assert (picture.status, picture.content_type, await picture.read()) == (200, "image/jpeg", b"a picture")
+    assert "sandbox" in picture.headers["Content-Security-Policy"]
     assert (await client.get(shown["backdrop"].partition("?")[0])).status == 401, "only with the signed address"
 
     aioclient_mock.get(f"{URL}/api/options", json={"genres": ["Comedy"], "decades": [1990]})

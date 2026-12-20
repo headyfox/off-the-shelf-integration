@@ -130,7 +130,8 @@ class OffTheShelfOptionsFlow(OptionsFlow):
             if len(used) == len(set(used)):
                 return self.async_create_entry(data={CONF_ACCOUNTS: accounts})
             errors["base"] = "same_account"
-        users = [user for user in await self.hass.auth.async_get_users() if user.is_active and not user.system_generated]
+        everyone = await self.hass.auth.async_get_users()
+        users = [user for user in everyone if user.is_active and not user.system_generated]
         shown = user_input or {
             label: user.id for label, person in people.items() for user in users if person.is_user(user)
         }

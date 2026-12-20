@@ -19,7 +19,13 @@ from .const import DOMAIN, LOGGER
 
 CARDS_URL = f"/{DOMAIN}/cards.js"
 CARDS_FILE = Path(__file__).parent / "www" / "cards.js"
-PICTURES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif")
+PICTURES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
+PICTURE_HEADERS = {
+    "Cache-Control": "private, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+    # An svg can hold a script. This stops it from running if someone opens the picture by itself
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+}
 ADDRESS: HassKey[str] = HassKey(f"{DOMAIN}_cards")
 LOCK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_cards_lock")
 
@@ -27,7 +33,10 @@ LOCK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_cards_lock")
 class PictureView(HomeAssistantView):
     """Posters from the library. They need the key, which stays in Home Assistant."""
 
-    url = f"/api/{DOMAIN}/picture/{{entry_id}}/{{kind:poster|backdrop}}/{{owner:[0-9a-fA-F-]{{36}}}}/{{movie:[0-9a-zA-Z-]+}}"
+    url = (
+        f"/api/{DOMAIN}/picture/{{entry_id}}/{{kind:poster|backdrop}}"
+        "/{owner:[0-9a-fA-F-]{36}}/{movie:[0-9a-zA-Z-]+}"
+    )
     name = f"api:{DOMAIN}:picture"
 
     def __init__(self, hass: HomeAssistant) -> None:
@@ -45,8 +54,7 @@ class PictureView(HomeAssistantView):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         if content_type not in PICTURES:
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
-        return web.Response(body=body, content_type=content_type, headers=headers)
+        return web.Response(body=body, content_type=content_type, headers=PICTURE_HEADERS)
 
 
 async def serve_cards(hass: HomeAssistant) -> None:
@@ -71,7 +79,7 @@ async def add_cards(hass: HomeAssistant) -> None:
     async with hass.data[LOCK]:
         if not isinstance(resources, ResourceStorageCollection):
             if not any(_is_ours(item["url"]) for item in resources.async_items()):
-                LOGGER.warning("To use the cards, add this under resources in your YAML: url: %s, type: module", CARDS_URL)
+                LOGGER.warning("To use the cards, add %s to the resources in your YAML, as a module", CARDS_URL)
             return
         await resources.async_get_info()  # loads them, if nothing has yet
         ours = [item for item in resources.async_items() if _is_ours(item["url"])]
