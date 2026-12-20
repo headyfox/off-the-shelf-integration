@@ -2,7 +2,7 @@
 
 Connects Home Assistant to [Off the Shelf](https://github.com/headyfox/off-the-shelf), which picks a random movie and lets two people vote on it.
 
-> **Work in progress.** So far it connects, follows votes and can pick a movie in a script. Dashboard cards come next.
+> **Work in progress.** It connects, follows votes, and has a dashboard card for picking a movie. A card for voting comes next.
 
 ## What you need
 
@@ -22,7 +22,18 @@ With a key of your own, it picks and votes as you. Anyone else can add the integ
 
 To update, replace the folder and restart.
 
-## What you get
+## The picker card
+
+On a dashboard, choose **Edit > Add card**, and search for **Off the Shelf picker**. It comes with the integration, so there's nothing else to install. If it isn't in the list, reload the page. In the app, close it and open it again.
+
+It picks a movie, remembers your filters, and can send the movie to someone to vote on.
+
+- **On your own account**, it picks as you. It recognizes you when your name is the same in Home Assistant and Off the Shelf. If it isn't, go to **Settings > Devices & services > Off the Shelf > Configure**, and choose whose account is whose.
+- **On an account you share**, such as a wall tablet's, it has a button for each person.
+
+If you keep your dashboards' resources in YAML, add `/off_the_shelf/cards.js` there as a module.
+
+## Sensors and the action
 
 | Sensor | What it shows |
 | --- | --- |
@@ -51,4 +62,4 @@ They're checked every 30 seconds.
 
 ## Tests
 
-`pip install -r requirements_test.txt`, then `pytest`. It needs Python 3.14. To include the tests with a real Off the Shelf, run `npm run demo` in its repository and set `OTS_URL` to the address it shows.
+`pip install -r requirements_test.txt`, then `pytest`. It needs Python 3.14. To include the tests with a real Off the Shelf, run `npm run demo` in its repository and set `OTS_URL` to the address it shows. `tests/browser` tries the card in a real Home Assistant, which GitHub starts for every pull request.
