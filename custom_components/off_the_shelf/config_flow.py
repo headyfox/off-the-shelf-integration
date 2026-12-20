@@ -5,13 +5,24 @@ from typing import Any
 
 import probatio
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_API_KEY, CONF_URL
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .api import CannotConnect, KeyRefused, NeedsHttps, OffTheShelf, OffTheShelfError, Redirected, TooOld, clean_url
-from .const import DOMAIN
+from .const import CONF_ACCOUNTS, DOMAIN
+from .coordinator import OffTheShelfEntry
+from .people import people_of
 
 KEY_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 ERRORS: dict[type[OffTheShelfError], str] = {
@@ -25,6 +36,12 @@ ERRORS: dict[type[OffTheShelfError], str] = {
 
 class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
     """Asks for the address and a key, and tries them."""
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: OffTheShelfEntry) -> OffTheShelfOptionsFlow:
+        """What can be changed later."""
+        return OffTheShelfOptionsFlow()
 
     async def _try(self, url: str, key: str) -> tuple[dict[str, Any], dict[str, str]]:
         """What Off the Shelf says about the key, or what to show as the problem."""
@@ -89,4 +106,38 @@ class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
         schema = probatio.Schema({probatio.Required(CONF_URL): str, probatio.Required(CONF_API_KEY): KEY_FIELD})
         return self.async_show_form(
             step_id=step, data_schema=self.add_suggested_values_to_schema(schema, shown), errors=errors
+        )
+
+
+class OffTheShelfOptionsFlow(OptionsFlow):
+    """Asks whose Home Assistant account is whose, so the cards know who's looking."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """One question for each person."""
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_connected")
+        # Their names are the questions. Names can be the same, so later ones get a number
+        people = {}
+        for person in people_of(self.config_entry):
+            label, number = person.name, 2
+            while label in people:
+                label, number = f"{person.name} ({number})", number + 1
+            people[label] = person
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            accounts = {person.id: user_input.get(label, "") for label, person in people.items()}
+            used = [account for account in accounts.values() if account]
+            if len(used) == len(set(used)):
+                return self.async_create_entry(data={CONF_ACCOUNTS: accounts})
+            errors["base"] = "same_account"
+        everyone = await self.hass.auth.async_get_users()
+        users = [user for user in everyone if user.is_active and not user.system_generated]
+        shown = user_input or {
+            label: user.id for label, person in people.items() for user in users if person.is_user(user)
+        }
+        choices = [SelectOptionDict(value=user.id, label=user.name or user.id) for user in users]
+        account = SelectSelector(SelectSelectorConfig(options=choices, mode=SelectSelectorMode.DROPDOWN, sort=True))
+        schema = probatio.Schema({probatio.Optional(label): account for label in people})
+        return self.async_show_form(
+            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, shown), errors=errors
         )

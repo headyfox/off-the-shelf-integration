@@ -1,0 +1,99 @@
+// The card in a real Home Assistant, connected to the demo of Off the Shelf. HA_URL and OTS_URL say where they are.
+const {test, before, after} = require('node:test');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const HA = process.env.HA_URL, OTS = process.env.OTS_URL, CLIENT = `${HA}/`;
+
+const ask = async (url, {token, body, ...options} = {}) => {
+  const r = await fetch(url, {method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: {'Content-Type': 'application/json', ...(token && {Authorization: `Bearer ${token}`})}, ...options}), text = await r.text();
+  assert.ok(r.ok, `${url}: ${r.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+};
+const tokens = async code => ({...await (await fetch(`${HA}/auth/token`, {method: 'POST', body: new URLSearchParams({grant_type: 'authorization_code', code, client_id: CLIENT})})).json(), hassUrl: HA, clientId: CLIENT});
+const signIn = async (username, password) => {
+  const flow = await ask(`${HA}/auth/login_flow`, {body: {client_id: CLIENT, handler: ['homeassistant', null], redirect_uri: CLIENT}});
+  return tokens((await ask(`${HA}/auth/login_flow/${flow.flow_id}`, {body: {client_id: CLIENT, username, password}})).result);
+};
+const socket = token => new Promise((resolve, reject) => {
+  const ws = new WebSocket(`${HA.replace('http', 'ws')}/api/websocket`), waiting = new Map(); let last = 0;
+  ws.onerror = reject;
+  ws.onmessage = ({data}) => {
+    const m = JSON.parse(data);
+    if (m.type === 'auth_required') ws.send(JSON.stringify({type: 'auth', access_token: token}));
+    else if (m.type === 'auth_ok') resolve(Object.assign((type, more) => new Promise((ok, no) => { const id = ++last; waiting.set(id, {ok, no}); ws.send(JSON.stringify({id, type, ...more})); }), {close: () => ws.close()}));
+    else if (m.type === 'result') { const {ok, no} = waiting.get(m.id); m.success ? ok(m.result) : no(new Error(m.error.message)); }
+  };
+});
+
+let browser, sam, tablet, alex;
+const shelf = async (path, session, body) => { const r = await fetch(`${OTS}/api/${path}`, {method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: {'Content-Type': 'application/json', 'X-Session': session || ''}}); return r.json(); };
+before(async () => {
+  for (const user of ['sam', 'alex']) {
+    const {session} = await shelf('login', '', {user, password: 'correct'});
+    await shelf('me', session, {share: true, name: user === 'sam' ? 'Sam' : 'Alex'});
+    if (user === 'alex') alex = session; else sam = session;
+  }
+  const {key} = await shelf('keys/new', sam, {name: 'Home Assistant', household: true});
+  const {auth_code} = await ask(`${HA}/api/onboarding/users`, {body: {client_id: CLIENT, name: 'Sam', username: 'sam', password: 'a long password', language: 'en'}});
+  sam = await tokens(auth_code);
+  const token = sam.access_token;
+  for (const step of ['core_config', 'analytics']) await ask(`${HA}/api/onboarding/${step}`, {token, body: {}});
+  await ask(`${HA}/api/onboarding/integration`, {token, body: {client_id: CLIENT, redirect_uri: CLIENT}});
+  const flow = await ask(`${HA}/api/config/config_entries/flow`, {token, body: {handler: 'off_the_shelf'}});
+  const added = await ask(`${HA}/api/config/config_entries/flow/${flow.flow_id}`, {token, body: {url: OTS, api_key: key}});
+  assert.equal(added.type, 'create_entry', JSON.stringify(added));
+  const call = await socket(token);
+  const {user} = await call('config/auth/create', {name: 'Tablet', group_ids: ['system-users']});
+  await call('config/auth_provider/homeassistant/create', {user_id: user.id, username: 'tablet', password: 'another long password'});
+  await call('lovelace/dashboards/create', {url_path: 'movie-night', title: 'Movie night', mode: 'storage', require_admin: false, show_in_sidebar: true});
+  await call('lovelace/config/save', {url_path: 'movie-night', config: {views: [{title: 'Movies', type: 'sections', max_columns: 1, sections: [{type: 'grid', cards: [{type: 'custom:off-the-shelf-picker'}]}]}]}});
+  console.log('Resources:', JSON.stringify(await call('lovelace/resources')));
+  call.close();
+  tablet = await signIn('tablet', 'another long password');
+  browser = await chromium.launch({channel: 'chromium'});
+});
+after(() => browser?.close());
+
+async function open(who, viewport){
+  const context = await browser.newContext({viewport, locale: 'en-US'});
+  await context.addInitScript(t => localStorage.setItem('hassTokens', JSON.stringify(t)), {...who, expires: Date.now() + who.expires_in * 1000});
+  const page = await context.newPage();
+  page.setDefaultTimeout(45000);
+  await page.goto(`${HA}/movie-night/0`);
+  const card = page.locator('off-the-shelf-picker');
+  try { await card.locator('.main', {hasText: 'Pick a movie'}).waitFor(); }
+  catch (err) { await page.screenshot({path: 'failed.png'}); console.log(await page.locator('body').innerText()); throw err; }
+  return {page, card};
+}
+const picked = card => card.locator('ha-card.movie:not(.busy)').waitFor();
+
+test('on your own account', async () => {
+  const {page, card} = await open(sam, {width: 390, height: 844});
+  assert.deepEqual(await card.locator('.who button').allInnerTexts(), ['Just me', 'Together']);
+  await card.locator('.filters').waitFor();
+  await card.getByLabel('Where to look').selectOption({label: 'in the library'});
+  await card.locator('.main').click(); await picked(card);
+  assert.match(await card.locator('.facts').innerText(), /in your library/);
+  // a few of the made-up movies have no artwork
+  const seen = () => card.locator('.art').evaluate(async i => { if (i.hidden) return 0; await i.decode().catch(() => {}); return i.naturalWidth; });
+  for (let i = 0; i < 4 && !await seen(); i++) { await card.locator('.main').click(); await picked(card); }
+  assert.ok(await seen() > 0, 'the picture comes through Home Assistant');
+  await page.screenshot({path: 'phone.png'});
+  const title = await card.locator('h2').innerText();
+  await card.getByRole('button', {name: 'Send to Alex'}).click(); await card.getByText('Sent to Alex.').waitFor();
+  const {votes: [vote]} = await shelf('votes', alex);
+  assert.deepEqual([vote.state, vote.movie.title, vote.with.name], ['yours', title, 'Sam']);
+
+  await page.reload(); await card.locator('.filters').waitFor();
+  assert.equal(await card.getByLabel('Where to look').inputValue(), 'library', 'filters are remembered');
+});
+
+test('on a shared tablet', async () => {
+  const {page, card} = await open(tablet, {width: 1280, height: 800});
+  assert.deepEqual(await card.locator('.who button').allInnerTexts(), ['Sam', 'Alex', 'Together']);
+  await card.getByRole('button', {name: 'Alex', exact: true}).click(); await card.locator('.main').click(); await picked(card);
+  await card.getByRole('button', {name: 'Send to Sam'}).waitFor();
+  await page.screenshot({path: 'tablet.png'});
+  await card.getByRole('button', {name: 'Together'}).click(); await card.locator('.main').click(); await picked(card);
+  assert.equal(await card.getByRole('button', {name: /^Send/}).count(), 0);
+});

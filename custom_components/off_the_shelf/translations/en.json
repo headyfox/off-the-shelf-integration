@@ -41,6 +41,20 @@
       "someone_else": "That key is for someone else, or for everyone instead of one person. Add the integration again with it, then remove this one if you no longer need it."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Who's who",
+        "description": "Choose each person's Home Assistant account. On their own devices, the cards then pick and vote as them. Leave out accounts you share, such as a wall tablet's. The cards ask who's there instead."
+      }
+    },
+    "error": {
+      "same_account": "Two people can't have the same account. For one you share, leave it empty for both."
+    },
+    "abort": {
+      "not_connected": "Off the Shelf isn't connected right now. Try again when it is."
+    }
+  },
   "entity": {
     "sensor": {
       "vote": {

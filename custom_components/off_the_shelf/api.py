@@ -48,12 +48,14 @@ class OffTheShelf:
         self._url = url
         self._key = key
 
-    async def _ask(self, path: str, body: dict[str, Any] | None = None, as_id: str | None = None) -> dict[str, Any]:
+    async def _ask(
+        self, path: str, body: dict[str, Any] | None = None, as_id: str | None = None, **query: str
+    ) -> dict[str, Any]:
         try:
             async with self._session.request(
                 "GET" if body is None else "POST",
                 f"{self._url}/api/{path}",
-                params={"as": as_id} if as_id else None,
+                params=query | ({"as": as_id} if as_id else {}),
                 json=body,
                 headers={"Authorization": f"Bearer {self._key}"},
                 allow_redirects=False,
@@ -90,3 +92,26 @@ class OffTheShelf:
     async def pick(self, filters: dict[str, Any], *, together: bool, as_id: str | None = None) -> dict[str, Any]:
         """Pick a movie. as_id is who for, with a key for everyone. Otherwise it's for the key's owner."""
         return await self._ask("pick", {"filters": filters} | ({"who": "together"} if together else {}), as_id)
+
+    async def options(self, *, together: bool, as_id: str | None = None) -> dict[str, Any]:
+        """The genres and decades to choose from."""
+        return await self._ask("options", None, as_id, **({"who": "together"} if together else {}))
+
+    async def send(self, to: str, movie: str, filters: dict[str, Any], *, as_id: str | None = None) -> None:
+        """Send someone a movie to vote on."""
+        await self._ask("votes/send", {"to": to, "movie": movie, "filters": filters}, as_id)
+
+    async def picture(self, kind: str, owner: str, movie: str) -> tuple[str, bytes]:
+        """A poster or backdrop from the library: what kind of file it is, and the file."""
+        try:
+            async with self._session.get(
+                f"{self._url}/api/{kind}/{owner}/{movie}",
+                headers={"Authorization": f"Bearer {self._key}"},
+                allow_redirects=False,
+                timeout=ClientTimeout(total=30),
+            ) as response:
+                if response.status != 200:
+                    raise OffTheShelfError(f"error {response.status}")
+                return response.content_type, await response.read()
+        except (ClientError, TimeoutError) as err:
+            raise CannotConnect(str(err) or type(err).__name__) from err
