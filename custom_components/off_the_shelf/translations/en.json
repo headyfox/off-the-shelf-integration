@@ -4,7 +4,10 @@
       "user": {
         "title": "Connect to Off the Shelf",
         "description": "In Off the Shelf, go to Settings > Other apps and create a key. If you're an administrator there, tick For everyone who picks together, so one connection covers the whole household. Otherwise, Home Assistant picks and votes as you.",
-        "data": {"url": "Address", "api_key": "Key"},
+        "data": {
+          "url": "Address",
+          "api_key": "Key"
+        },
         "data_description": {
           "url": "Where you open Off the Shelf, such as 192.168.1.20:8095. If it has an https address, you can use that too",
           "api_key": "It starts with ots_ and is only shown once, when you create it"
@@ -12,7 +15,10 @@
       },
       "reconfigure": {
         "title": "Change the connection",
-        "data": {"url": "Address", "api_key": "Key"},
+        "data": {
+          "url": "Address",
+          "api_key": "Key"
+        },
         "data_description": {
           "url": "Where you open Off the Shelf, such as 192.168.1.20:8095. If it has an https address, you can use that too",
           "api_key": "Create a new one in Off the Shelf under Settings > Other apps if you no longer have it"
@@ -21,8 +27,12 @@
       "reauth_confirm": {
         "title": "The key stopped working",
         "description": "Off the Shelf at {url} no longer accepts the key for {name}. If it was cancelled, create a new one there under Settings > Other apps. If not, whoever made it may need to sign in to Off the Shelf again, and the old key will then work.",
-        "data": {"api_key": "Key"},
-        "data_description": {"api_key": "It starts with ots_"}
+        "data": {
+          "api_key": "Key"
+        },
+        "data_description": {
+          "api_key": "It starts with ots_"
+        }
       }
     },
     "error": {
@@ -67,19 +77,65 @@
           "no_match": "Nothing left to choose"
         },
         "state_attributes": {
-          "waiting_for": {"name": "Waiting for"},
-          "people": {"name": "Between"},
-          "movie": {"name": "Movie"},
-          "year": {"name": "Year"},
-          "minutes": {"name": "Minutes"}
+          "waiting_for": {
+            "name": "Waiting for"
+          },
+          "people": {
+            "name": "Between"
+          },
+          "movie": {
+            "name": "Movie"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "minutes": {
+            "name": "Minutes"
+          }
         }
       },
       "tonight": {
         "name": "Tonight's movie",
         "state_attributes": {
-          "people": {"name": "Between"},
-          "year": {"name": "Year"},
-          "minutes": {"name": "Minutes"}
+          "people": {
+            "name": "Between"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "minutes": {
+            "name": "Minutes"
+          }
+        }
+      }
+    },
+    "event": {
+      "votes": {
+        "name": "Votes",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "turn": "Someone's turn",
+              "agreed": "Both said yes",
+              "cleared": "Tonight's movie cleared",
+              "no_match": "Nothing left to choose"
+            }
+          },
+          "person": {
+            "name": "Whose turn"
+          },
+          "people": {
+            "name": "Between"
+          },
+          "movie": {
+            "name": "Movie"
+          },
+          "year": {
+            "name": "Year"
+          },
+          "options": {
+            "name": "Options"
+          }
         }
       }
     }
@@ -89,29 +145,65 @@
       "name": "Pick a movie",
       "description": "Picks a movie and gives it back as a response, for a script or automation to use.",
       "fields": {
-        "config_entry_id": {"name": "Connection", "description": "Which Off the Shelf connection to use."},
-        "person": {"name": "Person", "description": "Who to pick for, by their name in Off the Shelf. Needs a key for everyone. Without it, it's whoever made the key."},
-        "together": {"name": "Together", "description": "Pick from the movies of everyone they share with."},
-        "genre": {"name": "Genre", "description": "Only this genre, spelled as in Off the Shelf."},
-        "length": {"name": "Longest", "description": "Only movies up to this many minutes."},
-        "decade": {"name": "Decade", "description": "Only movies from this decade, such as 1990."},
-        "unwatched": {"name": "Not seen yet", "description": "Only movies that haven't been watched."}
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Which Off the Shelf connection to use."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Who to pick for, by their name in Off the Shelf. Needs a key for everyone. Without it, it's whoever made the key."
+        },
+        "together": {
+          "name": "Together",
+          "description": "Pick from the movies of everyone they share with."
+        },
+        "genre": {
+          "name": "Genre",
+          "description": "Only this genre, spelled as in Off the Shelf."
+        },
+        "length": {
+          "name": "Longest",
+          "description": "Only movies up to this many minutes."
+        },
+        "decade": {
+          "name": "Decade",
+          "description": "Only movies from this decade, such as 1990."
+        },
+        "unwatched": {
+          "name": "Not seen yet",
+          "description": "Only movies that haven't been watched."
+        }
       }
     },
     "clear": {
       "name": "Clear tonight's movie",
       "description": "Clears the movie you both said yes to, as Clear does in the app. Does nothing if there isn't one.",
       "fields": {
-        "config_entry_id": {"name": "Connection", "description": "Which Off the Shelf connection to use."}
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Which Off the Shelf connection to use."
+        }
       }
     }
   },
   "exceptions": {
-    "key_refused": {"message": "Off the Shelf no longer accepts the key."},
-    "cannot_update": {"message": "Couldn't get the latest from Off the Shelf: {reason}"},
-    "cannot_pick": {"message": "Off the Shelf couldn't pick a movie: {reason}"},
-    "cannot_clear": {"message": "Off the Shelf couldn't clear tonight's movie: {reason}"},
-    "not_connected": {"message": "That connection to Off the Shelf isn't working right now."},
-    "no_such_person": {"message": "This connection can't pick for {name}. It can for: {people}."}
+    "key_refused": {
+      "message": "Off the Shelf no longer accepts the key."
+    },
+    "cannot_update": {
+      "message": "Couldn't get the latest from Off the Shelf: {reason}"
+    },
+    "cannot_pick": {
+      "message": "Off the Shelf couldn't pick a movie: {reason}"
+    },
+    "cannot_clear": {
+      "message": "Off the Shelf couldn't clear tonight's movie: {reason}"
+    },
+    "not_connected": {
+      "message": "That connection to Off the Shelf isn't working right now."
+    },
+    "no_such_person": {
+      "message": "This connection can't pick for {name}. It can for: {people}."
+    }
   }
 }

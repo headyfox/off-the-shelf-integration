@@ -9,8 +9,22 @@
           "agreed": "mdi:thumb-up"
         }
       },
-      "tonight": {"default": "mdi:movie-open-star"}
+      "tonight": {
+        "default": "mdi:movie-open-star"
+      }
+    },
+    "event": {
+      "votes": {
+        "default": "mdi:movie-open-play"
+      }
     }
   },
-  "services": {"pick": {"service": "mdi:movie-search"}, "clear": {"service": "mdi:movie-remove"}}
+  "services": {
+    "pick": {
+      "service": "mdi:movie-search"
+    },
+    "clear": {
+      "service": "mdi:movie-remove"
+    }
+  }
 }

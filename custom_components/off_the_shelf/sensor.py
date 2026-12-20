@@ -35,6 +35,19 @@ class OffTheShelfSensorDescription(SensorEntityDescription):
     attributes: Callable[[OffTheShelfData], dict[str, Any]]
 
 
+def device_for(coordinator: OffTheShelfCoordinator) -> DeviceInfo:
+    """One device for each connection: the person whose key it is, or everyone."""
+    entry = coordinator.config_entry
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
+        name="Off the Shelf" if coordinator.data.status.get("household") else f"Off the Shelf {entry.title}",
+        manufacturer="Off the Shelf",
+        sw_version=coordinator.data.status.get("version"),
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url=entry.data[CONF_URL],
+    )
+
+
 SENSORS = (
     OffTheShelfSensorDescription(
         key="vote",
@@ -71,16 +84,8 @@ class OffTheShelfSensor(CoordinatorEntity[OffTheShelfCoordinator], SensorEntity)
         super().__init__(coordinator)
         entry = coordinator.config_entry
         self.entity_description = description
-        household = coordinator.data.status.get("household")
         self._attr_unique_id = f"{entry.unique_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-            name="Off the Shelf" if household else f"Off the Shelf {entry.title}",
-            manufacturer="Off the Shelf",
-            sw_version=coordinator.data.status.get("version"),
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url=entry.data[CONF_URL],
-        )
+        self._attr_device_info = device_for(coordinator)
 
     @property
     def native_value(self) -> str | None:

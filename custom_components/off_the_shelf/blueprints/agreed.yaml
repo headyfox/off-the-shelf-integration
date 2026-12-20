@@ -1,0 +1,35 @@
+blueprint:
+  name: "Off the Shelf: when you both say yes"
+  description: >-
+    Runs when two people agree on tonight's movie. Good for dimming the lights or turning on the TV.
+    In the actions, {{ movie }} is the movie and {{ people }} is who agreed.
+  domain: automation
+  author: Off the Shelf
+  source_url: https://github.com/headyfox/off-the-shelf-integration/blob/main/custom_components/off_the_shelf/blueprints/agreed.yaml
+  input:
+    votes:
+      name: Votes
+      description: The Off the Shelf votes entity, such as event.off_the_shelf_votes.
+      selector:
+        entity:
+          filter:
+            - integration: off_the_shelf
+              domain: event
+    actions:
+      name: Then do
+      selector:
+        action:
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: !input votes
+variables:
+  event_type: "{{ trigger.to_state.attributes.event_type }}"
+  movie: "{{ trigger.to_state.attributes.movie }}"
+  people: "{{ trigger.to_state.attributes.people or [] }}"
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.from_state.state != "unavailable"
+         and trigger.to_state.state not in ["unavailable", "unknown"] and event_type == "agreed" }}
+actions: !input actions
