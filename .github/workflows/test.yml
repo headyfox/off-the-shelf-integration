@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         # the oldest version this works with, and the newest
-        app: [v0.3.0, household-keys]
+        app: [v0.3.0, main]
     steps:
       - uses: actions/checkout@v7
       - name: Get Off the Shelf, to test with the real thing

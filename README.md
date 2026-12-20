@@ -16,7 +16,7 @@ Connects Home Assistant to [Off the Shelf](https://github.com/headyfox/off-the-s
 3. In Off the Shelf, go to **Settings > Other apps** and create a key. If you're an administrator, tick **For everyone who picks together**, so one connection covers the household.
 4. In Home Assistant, go to **Settings > Devices & services > Add integration**, choose **Off the Shelf**, and enter its address and the key.
 
-With a key for everyone, Home Assistant sees every vote, and tonight's movie is cleared as soon as either of you clears it. It needs a version of Off the Shelf newer than 0.3.0, and covers the people who have turned on **Pick together**.
+With a key for everyone, Home Assistant sees every vote, and tonight's movie is cleared as soon as either of you clears it. It needs Off the Shelf 0.4.0 or newer, and covers the people who have turned on **Pick together**.
 
 With a key of your own, it picks and votes as you. Anyone else can add the integration again with theirs.
 
