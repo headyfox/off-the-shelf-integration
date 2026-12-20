@@ -44,3 +44,40 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
+  card:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest version this works with, and the newest
+        home-assistant: ["2026.11", stable]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get Off the Shelf
+        uses: actions/checkout@v7
+        with:
+          repository: headyfox/off-the-shelf
+          path: app
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Start Off the Shelf and Home Assistant
+        run: |
+          (cd app && PORT=18095 nohup node tests/demo.js > ../demo.log 2>&1 &)
+          mkdir -p config && cp -r custom_components config/
+          docker run -d --name ha --network host -v "$PWD/config:/config" "ghcr.io/home-assistant/home-assistant:${{ matrix.home-assistant }}"
+          for i in $(seq 90); do curl -sf http://127.0.0.1:8123/api/onboarding > /dev/null && grep -q "Demo ready" demo.log && exit 0; sleep 2; done
+          docker logs ha; cat demo.log; exit 1
+      - run: node --test tests/browser/card.test.js
+        env:
+          HA_URL: http://127.0.0.1:8123
+          OTS_URL: http://127.0.0.1:18095
+      - run: docker logs ha 2>&1 | grep -iE "off_the_shelf|error" || true
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.home-assistant }}
+          path: "*.png"
+          if-no-files-found: ignore
