@@ -1,0 +1,25 @@
+blueprint:
+  name: "Off the Shelf: clear tonight's movie"
+  description: Clears tonight's movie at a set time each day, so you start fresh. Nothing happens if there isn't one.
+  domain: automation
+  author: Off the Shelf
+  source_url: https://github.com/headyfox/off-the-shelf-integration/blob/main/custom_components/off_the_shelf/blueprints/clear.yaml
+  input:
+    connection:
+      name: Connection
+      selector:
+        config_entry:
+          integration: off_the_shelf
+    time:
+      name: When
+      default: "02:00:00"
+      selector:
+        time:
+mode: single
+triggers:
+  - trigger: time
+    at: !input time
+actions:
+  - action: off_the_shelf.clear
+    data:
+      config_entry_id: !input connection

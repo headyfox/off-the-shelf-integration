@@ -26,6 +26,13 @@ class Vote:
     people: list[str]
     waiting_for: str | None
     movie: dict[str, Any]
+    options: list[str]
+
+
+def _titles(vote: dict[str, Any]) -> list[str]:
+    """The options to choose from, when there's more than one."""
+    options = vote.get("options") or []
+    return [movie["title"] for movie in options] if len(options) > 1 else []
 
 
 def _seen_by_one(vote: dict[str, Any], me: str) -> Vote:
@@ -33,14 +40,15 @@ def _seen_by_one(vote: dict[str, Any], me: str) -> Vote:
     them = vote["with"]["name"]
     state = {"yours": "your_turn", "theirs": "waiting", "agreed": "agreed", "none": "no_match"}.get(vote["state"])
     waiting_for = {"your_turn": me, "waiting": them}.get(state or "")
-    return Vote(vote["id"], state, [me, them], waiting_for, vote.get("movie") or {})
+    return Vote(vote["id"], state, [me, them], waiting_for, vote.get("movie") or {}, _titles(vote))
 
 
 def _seen_by_all(vote: dict[str, Any]) -> Vote:
     """From a key for everyone, which doesn't take sides."""
     state = {"open": "waiting", "agreed": "agreed", "none": "no_match"}.get(vote["state"])
     names = {person["id"]: person["name"] for person in vote["people"]}
-    return Vote(vote["id"], state, list(names.values()), names.get(vote["turn"]), vote.get("movie") or {})
+    movie = vote.get("movie") or {}
+    return Vote(vote["id"], state, list(names.values()), names.get(vote["turn"]), movie, _titles(vote))
 
 
 @dataclass

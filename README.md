@@ -43,6 +43,30 @@ On your own account it votes as you. On a shared one, it votes as whoever's turn
 
 To clear tonight's movie from an automation, use the **Clear tonight's movie** action. It does nothing if there isn't one.
 
+## Automations
+
+**Votes** (such as `event.off_the_shelf_votes`) is an event entity that fires when a vote moves on:
+
+| Event | When | Also has |
+|---|---|---|
+| `turn` | Someone has a movie to vote on, or a few to choose from | `person`, `movie`, `options` |
+| `agreed` | Two people said yes to the same movie | `movie`, `people` |
+| `cleared` | Tonight's movie was cleared | `movie`, `people` |
+| `no_match` | Nothing was left that both wanted | `people` |
+
+Off the Shelf is checked every 30 seconds, so an event can come up to 30 seconds after something happens in the app. Things done on the cards show up straight away.
+
+### Blueprints
+
+They're added to Home Assistant with the integration. Go to **Settings > Automations & scenes > Blueprints**, and choose one to make an automation from it:
+
+- **When it's someone's turn to vote:** do anything, such as flash a light. Can be limited to one person.
+- **When you both say yes:** do anything, such as dim the lights and turn on the TV.
+- **Announce tonight's movie:** says it on a speaker.
+- **Clear tonight's movie:** at a set time each day, 2 a.m. unless you change it.
+
+They're copied to `blueprints/automation/off_the_shelf` when Home Assistant starts. A blueprint you've changed there isn't replaced. To get the original back, delete it and restart Home Assistant.
+
 If you keep your dashboards' resources in YAML, add `/off_the_shelf/cards.js` there as a module.
 
 ## Sensors and the action

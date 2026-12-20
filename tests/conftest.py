@@ -56,3 +56,10 @@ def answers(aioclient_mock):
         return aioclient_mock
 
     return answer
+
+
+@pytest.fixture(autouse=True)
+def config_folder(hass, tmp_path):
+    """A folder of its own for each test, for the blueprints to go in."""
+    hass.config.config_dir = str(tmp_path)
+    return tmp_path

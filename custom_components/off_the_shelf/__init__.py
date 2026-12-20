@@ -9,18 +9,20 @@ from homeassistant.helpers.typing import ConfigType
 from .api import OffTheShelf
 from .const import DOMAIN
 from .coordinator import OffTheShelfCoordinator, OffTheShelfEntry
+from .blueprints import add_blueprints
 from .frontend import add_cards, remove_cards, serve_cards
 from .services import add_actions
 from .websocket import add_commands
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Add the actions and cards, which are there whether or not a container is connected."""
     add_actions(hass)
     add_commands(hass)
+    await add_blueprints(hass)
     await serve_cards(hass)
     return True
 

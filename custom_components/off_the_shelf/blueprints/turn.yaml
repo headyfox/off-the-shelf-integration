@@ -1,0 +1,45 @@
+blueprint:
+  name: "Off the Shelf: when it's someone's turn to vote"
+  description: >-
+    Runs when someone has a movie to vote on, or a few to choose from.
+    In the actions, {{ person }} is whose turn it is, {{ movie }} is the movie,
+    and {{ options }} lists the options when there's more than one.
+  domain: automation
+  author: Off the Shelf
+  source_url: https://github.com/headyfox/off-the-shelf-integration/blob/main/custom_components/off_the_shelf/blueprints/turn.yaml
+  input:
+    votes:
+      name: Votes
+      description: The Off the Shelf votes entity, such as event.off_the_shelf_votes.
+      selector:
+        entity:
+          filter:
+            - integration: off_the_shelf
+              domain: event
+    person:
+      name: Whose turn
+      description: Their name in Off the Shelf. Leave it empty for anyone.
+      default: ""
+      selector:
+        text:
+    actions:
+      name: Then do
+      selector:
+        action:
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: !input votes
+variables:
+  whose: !input person
+  event_type: "{{ trigger.to_state.attributes.event_type }}"
+  person: "{{ trigger.to_state.attributes.person }}"
+  movie: "{{ trigger.to_state.attributes.movie }}"
+  options: "{{ trigger.to_state.attributes.options or [] }}"
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.from_state.state != "unavailable"
+         and trigger.to_state.state not in ["unavailable", "unknown"] and event_type == "turn"
+         and (whose | trim == "" or (person or "") | lower == whose | trim | lower) }}
+actions: !input actions
