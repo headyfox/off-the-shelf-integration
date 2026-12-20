@@ -28,6 +28,15 @@ def a_vote(state: str, movie: dict[str, Any] | None = MOVIE, name: str = "Alex")
     return {"id": f"v-{state}", "with": {"id": f"id-{name}", "name": name}, "state": state, "wanted": state == "yours", "movie": movie}
 
 
+HOUSEHOLD: dict[str, Any] = STATUS | {"household": "h" * 32}
+
+
+def a_shared_vote(state: str, turn: str | None = None, movie: dict[str, Any] | None = MOVIE) -> dict[str, Any]:
+    """One vote, as a key for everyone sees it."""
+    people = [{"id": "id-sam", "name": "Sam", "yes": True}, {"id": "id-alex", "name": "Alex", "yes": state == "agreed"}]
+    return {"id": f"v-{state}", "people": people, "state": state, "turn": turn, "movie": movie}
+
+
 @pytest.fixture
 def entry(hass) -> MockConfigEntry:
     """A connection that's already set up."""

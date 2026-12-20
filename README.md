@@ -13,10 +13,12 @@ Connects Home Assistant to [Off the Shelf](https://github.com/headyfox/off-the-s
 
 1. Copy the `custom_components/off_the_shelf` folder into the `custom_components` folder next to your `configuration.yaml`. Make that folder if it isn't there.
 2. Restart Home Assistant.
-3. In Off the Shelf, go to **Settings > Other apps** and create a key.
+3. In Off the Shelf, go to **Settings > Other apps** and create a key. If you're an administrator, tick **For everyone who picks together**, so one connection covers the household.
 4. In Home Assistant, go to **Settings > Devices & services > Add integration**, choose **Off the Shelf**, and enter its address and the key.
 
-Home Assistant picks and votes as the person who made the key. To add someone else, add the integration again with a key of theirs.
+With a key for everyone, Home Assistant sees every vote, and tonight's movie is cleared as soon as either of you clears it. It needs Off the Shelf 0.4.0 or newer, and covers the people who have turned on **Pick together**.
+
+With a key of your own, it picks and votes as you. Anyone else can add the integration again with theirs.
 
 To update, replace the folder and restart.
 
@@ -24,7 +26,7 @@ To update, replace the folder and restart.
 
 | Sensor | What it shows |
 | --- | --- |
-| **Vote** | `idle`, `your_turn`, `waiting`, `agreed` or `no_match`, with who it's with and the movie |
+| **Vote** | `idle`, `waiting`, `agreed` or `no_match`, with who it's between, who it's waiting for, and the movie. With a key of your own, it's `your_turn` when it's waiting for you |
 | **Tonight's movie** | The movie you've both said yes to |
 
 They're checked every 30 seconds.
@@ -35,6 +37,7 @@ They're checked every 30 seconds.
 - action: off_the_shelf.pick
   data:
     config_entry_id: YOUR-ENTRY     # the visual editor fills this in
+    person: Sam                     # with a key for everyone
     together: true
     genre: Comedy
     unwatched: true

@@ -9,7 +9,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.data_entry_flow import FlowResultType
 
-from .conftest import KEY, STATUS, URL
+from .conftest import HOUSEHOLD, KEY, STATUS, URL
 
 
 async def fill_in(hass, url="shelf.local:8095", key=KEY):
@@ -99,4 +99,17 @@ async def test_a_new_key(hass, entry, answers, how):
     result = await hass.config_entries.flow.async_configure(form["flow_id"], given)
     assert result["reason"] == ("reauth_successful" if "reauth" in how else "reconfigure_successful")
     assert entry.data == {CONF_URL: URL, CONF_API_KEY: KEY + "new"}
+    await hass.async_block_till_done()
+
+
+async def test_a_key_for_everyone(hass, entry, answers):
+    """Belongs to the household, whoever made it, and can sit next to a personal one."""
+    answers(status=HOUSEHOLD)
+    result = await fill_in(hass)
+    assert (result["title"], result["result"].unique_id) == ("Everyone", "h" * 32)
+    answers(status=HOUSEHOLD | {"me": {"id": "id-alex", "name": "Alex"}})
+    assert (await fill_in(hass, key=KEY + "new"))["reason"] == "already_configured", "made by another administrator"
+    form = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_API_KEY: KEY})
+    assert result["reason"] == "someone_else"
     await hass.async_block_till_done()

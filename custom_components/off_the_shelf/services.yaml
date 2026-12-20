@@ -5,6 +5,10 @@ pick:
       selector:
         config_entry:
           integration: off_the_shelf
+    person:
+      example: Sam
+      selector:
+        text:
     together:
       selector:
         boolean:

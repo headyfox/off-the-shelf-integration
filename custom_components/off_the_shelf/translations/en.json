@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Off the Shelf",
-        "description": "In Off the Shelf, go to Settings > Other apps and create a key. Home Assistant will pick movies and vote as you.",
+        "description": "In Off the Shelf, go to Settings > Other apps and create a key. If you're an administrator there, tick For everyone who picks together, so one connection covers the whole household. Otherwise, Home Assistant picks and votes as you.",
         "data": {"url": "Address", "api_key": "Key"},
         "data_description": {
           "url": "Where you open Off the Shelf, such as 192.168.1.20:8095. If it has an https address, you can use that too",
@@ -20,7 +20,7 @@
       },
       "reauth_confirm": {
         "title": "The key stopped working",
-        "description": "Off the Shelf at {url} no longer accepts the key for {name}. If it was cancelled, create a new one there under Settings > Other apps. If not, {name} may need to sign in to Off the Shelf again, and the old key will then work.",
+        "description": "Off the Shelf at {url} no longer accepts the key for {name}. If it was cancelled, create a new one there under Settings > Other apps. If not, whoever made it may need to sign in to Off the Shelf again, and the old key will then work.",
         "data": {"api_key": "Key"},
         "data_description": {"api_key": "It starts with ots_"}
       }
@@ -35,10 +35,10 @@
       "unknown": "Off the Shelf had a problem. Check its container's log."
     },
     "abort": {
-      "already_configured": "This person is already connected. Their address and key have been updated.",
+      "already_configured": "This is already connected. Its address and key have been updated.",
       "reauth_successful": "The new key works.",
       "reconfigure_successful": "The connection was changed.",
-      "someone_else": "That key belongs to someone else. To add another person, add the integration again instead."
+      "someone_else": "That key is for someone else, or for everyone instead of one person. Add the integration again with it, then remove this one if you no longer need it."
     }
   },
   "entity": {
@@ -53,7 +53,8 @@
           "no_match": "Nothing left to choose"
         },
         "state_attributes": {
-          "person": {"name": "With"},
+          "waiting_for": {"name": "Waiting for"},
+          "people": {"name": "Between"},
           "movie": {"name": "Movie"},
           "year": {"name": "Year"},
           "minutes": {"name": "Minutes"}
@@ -62,7 +63,7 @@
       "tonight": {
         "name": "Tonight's movie",
         "state_attributes": {
-          "person": {"name": "With"},
+          "people": {"name": "Between"},
           "year": {"name": "Year"},
           "minutes": {"name": "Minutes"}
         }
@@ -74,7 +75,8 @@
       "name": "Pick a movie",
       "description": "Picks a movie and gives it back as a response, for a script or automation to use.",
       "fields": {
-        "config_entry_id": {"name": "Person", "description": "Whose movies to pick from."},
+        "config_entry_id": {"name": "Connection", "description": "Which Off the Shelf connection to use."},
+        "person": {"name": "Person", "description": "Who to pick for, by their name in Off the Shelf. Needs a key for everyone. Without it, it's whoever made the key."},
         "together": {"name": "Together", "description": "Pick from the movies of everyone they share with."},
         "genre": {"name": "Genre", "description": "Only this genre, spelled as in Off the Shelf."},
         "length": {"name": "Longest", "description": "Only movies up to this many minutes."},
@@ -87,6 +89,7 @@
     "key_refused": {"message": "Off the Shelf no longer accepts the key."},
     "cannot_update": {"message": "Couldn't get the latest from Off the Shelf: {reason}"},
     "cannot_pick": {"message": "Off the Shelf couldn't pick a movie: {reason}"},
-    "not_connected": {"message": "That person isn't connected to Off the Shelf right now."}
+    "not_connected": {"message": "That connection to Off the Shelf isn't working right now."},
+    "no_such_person": {"message": "This connection can't pick for {name}. It can for: {people}."}
   }
 }

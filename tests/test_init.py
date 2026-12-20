@@ -10,7 +10,7 @@ from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .conftest import KEY, MOVIE, URL, a_vote
+from .conftest import HOUSEHOLD, KEY, MOVIE, URL, a_shared_vote, a_vote
 
 VOTE = "sensor.off_the_shelf_sam_vote"
 TONIGHT = "sensor.off_the_shelf_sam_tonight_s_movie"
@@ -36,12 +36,13 @@ async def test_sensors_follow_a_vote(hass, entry, answers):
     assert hass.states.get(VOTE).state == "idle"
     assert hass.states.get(TONIGHT).state == "unknown"
 
-    for state, shown in (("yours", "your_turn"), ("theirs", "waiting"), ("agreed", "agreed")):
+    for state, shown, turn in (("yours", "your_turn", "Sam"), ("theirs", "waiting", "Alex"), ("agreed", "agreed", None)):
         answers([a_vote(state)])
         await wait(hass)
         vote = hass.states.get(VOTE)
         assert vote.state == shown
-        assert (vote.attributes["person"], vote.attributes["movie"]) == ("Alex", "The Paper Jury")
+        assert (vote.attributes["people"], vote.attributes["movie"]) == (["Sam", "Alex"], "The Paper Jury")
+        assert vote.attributes["waiting_for"] == turn
     assert hass.states.get(TONIGHT).state == "The Paper Jury"
     assert hass.states.get(TONIGHT).attributes["year"] == 1994
 
@@ -60,8 +61,46 @@ async def test_the_most_urgent_vote_is_shown(hass, entry, answers):
     """With several people to vote with."""
     answers([a_vote("theirs", name="Kim"), a_vote("agreed", name="Jo"), a_vote("yours")])
     await start(hass, entry)
-    assert hass.states.get(VOTE).attributes["person"] == "Alex"
-    assert hass.states.get(TONIGHT).attributes["person"] == "Jo"
+    assert hass.states.get(VOTE).attributes["people"] == ["Sam", "Alex"]
+    assert hass.states.get(TONIGHT).attributes["people"] == ["Sam", "Jo"]
+
+
+async def test_a_key_for_everyone(hass, entry, answers):
+    """Doesn't take sides, and clears when either person does."""
+    hass.config_entries.async_update_entry(entry, title="Everyone", unique_id="h" * 32)
+    vote, tonight = "sensor.off_the_shelf_vote", "sensor.off_the_shelf_tonight_s_movie"
+    answers([a_shared_vote("open", "id-alex")], HOUSEHOLD)
+    await start(hass, entry)
+    assert hass.states.get(vote).state == "waiting"
+    assert hass.states.get(vote).attributes["waiting_for"] == "Alex"
+    answers([a_shared_vote("open", "id-sam", movie=None)], HOUSEHOLD)
+    await wait(hass)
+    assert (hass.states.get(vote).attributes["waiting_for"], hass.states.get(vote).attributes["movie"]) == ("Sam", None)
+    answers([a_shared_vote("agreed")], HOUSEHOLD)
+    await wait(hass)
+    assert (hass.states.get(vote).state, hass.states.get(tonight).state) == ("agreed", "The Paper Jury")
+    answers([], HOUSEHOLD)
+    await wait(hass)
+    assert (hass.states.get(vote).state, hass.states.get(tonight).state) == ("idle", "unknown")
+
+
+async def test_pick_for_someone(hass, entry, answers):
+    """By name, with a key for everyone."""
+    mock = answers(status=HOUSEHOLD)
+    await start(hass, entry)
+    mock.post(f"{URL}/api/pick?as=id-alex", json={"movie": MOVIE, "problem": "", "trouble": ""})
+    assert (await pick(hass, entry, person=" alex "))["movie"]["title"] == "The Paper Jury"
+    with pytest.raises(ServiceValidationError) as problem:
+        await pick(hass, entry, person="Kim")
+    assert problem.value.translation_placeholders == {"name": "Kim", "people": "Sam, Alex"}
+
+
+async def test_a_personal_key_only_picks_for_its_owner(hass, entry, answers):
+    """And says so before asking."""
+    answers()
+    await start(hass, entry)
+    with pytest.raises(ServiceValidationError):
+        await pick(hass, entry, person="Alex")
 
 
 async def test_it_comes_back_by_itself(hass, entry, answers, aioclient_mock):

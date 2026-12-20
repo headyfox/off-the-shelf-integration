@@ -40,7 +40,7 @@ def clean_url(typed: str) -> str:
 
 
 class OffTheShelf:
-    """One container, as seen by the owner of one key."""
+    """One container, as seen with one key: its owner's, or one for everyone who picks together."""
 
     def __init__(self, session: ClientSession, url: str, key: str) -> None:
         """Remember where it is and how to get in."""
@@ -48,11 +48,12 @@ class OffTheShelf:
         self._url = url
         self._key = key
 
-    async def _ask(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _ask(self, path: str, body: dict[str, Any] | None = None, as_id: str | None = None) -> dict[str, Any]:
         try:
             async with self._session.request(
                 "GET" if body is None else "POST",
                 f"{self._url}/api/{path}",
+                params={"as": as_id} if as_id else None,
                 json=body,
                 headers={"Authorization": f"Bearer {self._key}"},
                 allow_redirects=False,
@@ -86,6 +87,6 @@ class OffTheShelf:
         """Votes in progress."""
         return (await self._ask("votes"))["votes"]
 
-    async def pick(self, who: str | None, filters: dict[str, Any]) -> dict[str, Any]:
-        """Pick a movie. Without who, for the key's owner."""
-        return await self._ask("pick", {"filters": filters} | ({"who": who} if who else {}))
+    async def pick(self, filters: dict[str, Any], *, together: bool, as_id: str | None = None) -> dict[str, Any]:
+        """Pick a movie. as_id is who for, with a key for everyone. Otherwise it's for the key's owner."""
+        return await self._ask("pick", {"filters": filters} | ({"who": "together"} if together else {}), as_id)
