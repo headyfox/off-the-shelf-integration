@@ -17,7 +17,13 @@ from .const import DOMAIN
 from .people import Person, all_people
 
 PICTURE = re.compile(r"^api/(poster|backdrop)/([0-9a-fA-F-]{36})/([0-9a-zA-Z-]{1,36})(\?|$)")
-KEPT = ("id", "title", "year", "minutes", "rating", "overview", "watched", "seenBy", "from", "services", "link")
+KEPT = (
+    *("id", "title", "year", "minutes", "rating", "overview", "watched", "seenBy", "from"),
+    *("services", "link", "tmdb", "trailers"),
+)
+YOUTUBE = re.compile(r"^[\w-]{11}$")
+# Which vote to show first: one waiting for an answer, then tonight's movie
+FIRST = ("yours", "agreed", "none", "theirs")
 FILTERS = probatio.Schema(
     {
         probatio.Optional("genre"): str,
@@ -142,8 +148,97 @@ async def _send(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dic
     return {}
 
 
+def _vote(hass: HomeAssistant, person: Person, vote: dict[str, Any]) -> dict[str, Any]:
+    options = vote.get("options") or []
+    return {
+        "id": vote["id"],
+        "state": vote["state"],
+        "with": vote["with"]["name"],
+        "wanted": bool(vote.get("wanted")),
+        "movie": _shown(hass, person, vote["movie"]) if vote.get("movie") else None,
+        "options": [_shown(hass, person, movie) for movie in options] if len(options) > 1 else None,
+        "titles": [movie["title"] for movie in options],
+    }
+
+
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/votes"})
+@websocket_api.async_response
+async def _votes(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The votes for whoever is looking. On a shared account, everyone's, as seen by whoever has to answer."""
+    people = all_people(hass)
+    me = next((person for person in people if person.is_user(connection.user)), None)
+    found: dict[str, tuple[Person, dict[str, Any]]] = {}
+    for person in [me] if me else people:
+        try:
+            votes = await person.coordinator.api.votes(as_id=person.as_id)
+        except OffTheShelfError:
+            continue
+        for vote in votes:
+            if vote.get("state") not in FIRST:
+                continue
+            before = found.get(vote["id"])
+            if before is None or FIRST.index(vote["state"]) < FIRST.index(before[1]["state"]):
+                found[vote["id"]] = (person, vote)
+    shown = sorted(found.values(), key=lambda pair: FIRST.index(pair[1]["state"]))
+    connection.send_result(
+        msg["id"],
+        {
+            "votes": [{"person": person.id, "name": person.name} | _vote(hass, person, vote) for person, vote in shown],
+            "connected": bool(people),
+            "shared": me is None,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/answer",
+        probatio.Required("person"): str,
+        probatio.Required("vote"): str,
+        probatio.Optional("movie"): probatio.Any(str, None),
+        probatio.Required("yes"): bool,
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _answer(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Yes, no, or one of the options."""
+    await person.coordinator.api.answer(msg["vote"], msg.get("movie"), yes=msg["yes"], as_id=person.as_id)
+    await person.coordinator.async_request_refresh()
+    return {}
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/end", probatio.Required("person"): str, probatio.Required("vote"): str}
+)
+@websocket_api.async_response
+@_as_person
+async def _end(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Clear tonight's movie, or put away a vote that found nothing."""
+    await person.coordinator.api.end(msg["vote"], as_id=person.as_id)
+    await person.coordinator.async_request_refresh()
+    return {}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/trailer",
+        probatio.Required("person"): str,
+        probatio.Optional("trailers", default=list): [str],
+        probatio.Optional("tmdb"): probatio.Any(int, None),
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _trailer(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Where to watch the trailer."""
+    ids = [video for video in msg["trailers"] if YOUTUBE.match(video)][:3]
+    found = await person.coordinator.api.trailer(ids, msg.get("tmdb"), as_id=person.as_id)
+    return {"url": f"https://www.youtube.com/watch?v={found}" if found and YOUTUBE.match(found) else None}
+
+
 @callback
 def add_commands(hass: HomeAssistant) -> None:
     """Let the cards ask."""
-    for command in (_people, _options, _pick, _send):
+    for command in (_people, _options, _pick, _send, _votes, _answer, _end, _trailer):
         websocket_api.async_register_command(hass, command)

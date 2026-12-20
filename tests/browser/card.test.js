@@ -97,3 +97,33 @@ test('on a shared tablet', async () => {
   await card.getByRole('button', {name: 'Together'}).click(); await card.locator('.main').click(); await picked(card);
   assert.equal(await card.getByRole('button', {name: /^Send/}).count(), 0);
 });
+
+test('voting', async () => {
+  const {page} = await open(sam, {width: 390, height: 844});
+  const save = async cards => { const call = await socket(sam.access_token); await call('lovelace/config/save', {url_path: 'movie-night', config: {views: [{title: 'Movies', type: 'sections', max_columns: 1, sections: [{type: 'grid', cards}]}]}}); call.close(); };
+  await save([{type: 'custom:off-the-shelf-vote'}, {type: 'custom:off-the-shelf-picker'}]);
+  await page.reload();
+  const vote = page.locator('off-the-shelf-vote');
+  await vote.getByText(/Waiting for Alex to vote on|No votes going on/).waitFor();
+
+  // Alex sends one back from the app, and Sam answers on the card
+  const {movie} = await shelf('pick', alex, {filters: {where: ['library']}});
+  const status = await shelf('status', alex), samId = status.people.find(p => p.name === 'Sam').id;
+  await shelf('votes/send', alex, {to: samId, movie: movie.id, specific: true, filters: {}});
+  await vote.getByText('Alex wants to watch this').waitFor({timeout: 45000});
+  assert.equal(await vote.locator('h2').innerText(), movie.title);
+  await page.screenshot({path: 'vote.png'});
+  await vote.getByRole('button', {name: 'Yes'}).click();
+  await vote.getByText('Tonight’s movie. You and Alex both said yes').waitFor();
+  assert.equal((await shelf('votes', alex)).votes[0].state, 'agreed');
+  await page.screenshot({path: 'tonight.png'});
+
+  // cleared by an automation
+  const call = await socket(sam.access_token), [entry] = await call('config_entries/get', {domain: 'off_the_shelf'});
+  await call('call_service', {domain: 'off_the_shelf', service: 'clear', service_data: {config_entry_id: entry.entry_id}});
+  call.close();
+  await vote.getByText('No votes going on.').waitFor({timeout: 45000});
+  const {votes: [note]} = await shelf('votes', alex);
+  assert.deepEqual([note.state, note.by], ['cleared', 'Home Assistant']);
+  await save([{type: 'custom:off-the-shelf-picker'}]);
+});

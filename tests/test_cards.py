@@ -161,3 +161,72 @@ async def test_the_cards_are_added_once(hass, entry, answers, hass_client_no_aut
     await hass.config_entries.async_remove(second.entry_id)
     assert ours() == []
     assert [item["url"] for item in resources.async_items()] == ["/local/other.js"]
+
+
+def _view(state, *, movie=MOVIE, options=None, other="Sam"):
+    return {"id": "v1", "with": {"id": "x", "name": other}, "state": state, "wanted": state == "yours", "movie": movie, "options": options}
+
+
+async def test_votes_on_a_shared_account(hass, ask, hass_admin_user, aioclient_mock):
+    """Each vote once, as seen by whoever has to answer it."""
+    hass_admin_user.name = "Tablet"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/votes?as={SAM}", json={"votes": [_view("theirs", movie=None, other="Alex")]})
+    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": [_view("yours")]})
+    answer = await ask("votes")
+    assert answer["shared"] is True
+    [vote] = answer["votes"]
+    assert (vote["person"], vote["name"], vote["state"], vote["with"], vote["wanted"]) == (ALEX, "Alex", "yours", "Sam", True)
+    assert vote["movie"]["backdrop"] is None
+    assert vote["movie"]["poster"].startswith(f"/api/{DOMAIN}/picture/")
+
+
+async def test_votes_on_your_own_account(hass, ask, hass_admin_user, aioclient_mock):
+    """Only yours, with the options when there's a choice."""
+    hass_admin_user.name = "Sam"
+    two = [MOVIE, MOVIE | {"id": "m2", "title": "Second"}]
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/votes?as={SAM}", json={"votes": [_view("yours", movie=None, options=two, other="Alex")]})
+    answer = await ask("votes")
+    [vote] = answer["votes"]
+    assert (answer["shared"], vote["person"], [m["title"] for m in vote["options"]], vote["titles"]) == (False, SAM, ["The Paper Jury", "Second"], ["The Paper Jury", "Second"])
+    assert len(aioclient_mock.mock_calls) == 1, "nobody else's"
+
+
+async def test_answering_clearing_and_trailers(hass, ask, hass_admin_user, aioclient_mock):
+    """Passed on to Off the Shelf as the person."""
+    hass_admin_user.name = "Alex"
+    for path in ("votes/answer", "votes/end"):
+        aioclient_mock.post(f"{URL}/api/{path}", json={"votes": []})
+    aioclient_mock.get(f"{URL}/api/trailer", json={"id": "dQw4w9WgXcQ"})
+    assert await ask("answer", person=ALEX, vote="v1", movie="m2", yes=True) == {}
+    assert await ask("end", person=ALEX, vote="v1") == {}
+    calls = {call[1].path: call for call in aioclient_mock.mock_calls}
+    assert (calls["/api/votes/answer"][1].query, calls["/api/votes/answer"][2]) == ({"as": ALEX}, {"id": "v1", "movie": "m2", "yes": True})
+    assert calls["/api/votes/end"][2] == {"id": "v1"}
+    found = await ask("trailer", person=ALEX, trailers=["abc", "dQw4w9WgXcQ"], tmdb=603)
+    assert found == {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+    assert calls_now(aioclient_mock, "/api/trailer").query == {"as": ALEX, "ids": "dQw4w9WgXcQ", "tmdb": "603"}
+    assert (await ask("end", person=SAM, vote="v1"))["code"] == "unauthorized"
+
+
+def calls_now(mock, path):
+    """The last request to a path."""
+    return next(call[1] for call in reversed(mock.mock_calls) if call[1].path == path)
+
+
+async def test_clearing_from_an_automation(hass, entry, answers):
+    """Clears tonight's movie for both, and does nothing when there isn't one."""
+    mock = answers(status=HOUSEHOLD)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "clear", {"config_entry_id": entry.entry_id}, blocking=True)
+    assert not [call for call in mock.mock_calls if call[1].path == "/api/votes/end"]
+
+    tonight = {"id": "v9", "people": [{"id": SAM, "name": "Sam", "yes": True}], "state": "agreed", "turn": None, "movie": MOVIE}
+    mock = answers(votes=[tonight], status=HOUSEHOLD)
+    mock.post(f"{URL}/api/votes/end", json={"votes": []})
+    await hass.services.async_call(DOMAIN, "clear", {"config_entry_id": entry.entry_id}, blocking=True)
+    ended = calls_now(mock, "/api/votes/end")
+    assert ended.query == {}, "for everyone, not as one person"
+    assert next(call[2] for call in mock.mock_calls if call[1].path == "/api/votes/end") == {"id": "v9"}

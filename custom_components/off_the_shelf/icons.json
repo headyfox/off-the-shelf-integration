@@ -12,5 +12,5 @@
       "tonight": {"default": "mdi:movie-open-star"}
     }
   },
-  "services": {"pick": {"service": "mdi:movie-search"}}
+  "services": {"pick": {"service": "mdi:movie-search"}, "clear": {"service": "mdi:movie-remove"}}
 }

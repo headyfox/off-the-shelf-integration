@@ -85,9 +85,22 @@ class OffTheShelf:
             raise TooOld if "signedIn" in data else CannotConnect("not Off the Shelf")
         return data
 
-    async def votes(self) -> list[dict[str, Any]]:
-        """Votes in progress."""
-        return (await self._ask("votes"))["votes"]
+    async def votes(self, *, as_id: str | None = None) -> list[dict[str, Any]]:
+        """Votes in progress: everyone's with a key for everyone, unless as_id says whose."""
+        return (await self._ask("votes", None, as_id))["votes"]
+
+    async def answer(self, vote: str, movie: str | None, *, yes: bool, as_id: str | None = None) -> None:
+        """Say yes or no. With options, yes needs the one chosen."""
+        await self._ask("votes/answer", {"id": vote, "movie": movie, "yes": yes}, as_id)
+
+    async def end(self, vote: str, *, as_id: str | None = None) -> None:
+        """End a vote, or clear tonight's movie. A key for everyone without as_id does it for both people."""
+        await self._ask("votes/end", {"id": vote}, as_id)
+
+    async def trailer(self, ids: list[str], tmdb: int | None, *, as_id: str | None = None) -> str | None:
+        """A YouTube video that plays, if there is one."""
+        query = {"ids": ",".join(ids)} | ({"tmdb": str(tmdb)} if tmdb else {})
+        return (await self._ask("trailer", None, as_id, **query)).get("id")
 
     async def pick(self, filters: dict[str, Any], *, together: bool, as_id: str | None = None) -> dict[str, Any]:
         """Pick a movie. as_id is who for, with a key for everyone. Otherwise it's for the key's owner."""
