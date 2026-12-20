@@ -17,6 +17,7 @@ from .coordinator import OffTheShelfCoordinator
 PICK = probatio.Schema(
     {
         probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Optional("person"): cv.string,
         probatio.Optional("together", default=False): cv.boolean,
         probatio.Optional("genre"): cv.string,
         probatio.Optional("length"): cv.positive_int,
@@ -33,6 +34,22 @@ def _coordinator(hass: HomeAssistant, entry_id: str) -> OffTheShelfCoordinator:
     return entry.runtime_data
 
 
+def _person_id(coordinator: OffTheShelfCoordinator, name: str | None) -> str | None:
+    """Who to pick for, by the name they have in Off the Shelf. Only a key for everyone can choose."""
+    if name is None:
+        return None
+    status = coordinator.data.status
+    people = status["people"] if status.get("household") else [status["me"]]
+    for person in people:
+        if person["name"].casefold() == name.strip().casefold():
+            return person["id"]
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="no_such_person",
+        translation_placeholders={"name": name, "people": ", ".join(person["name"] for person in people)},
+    )
+
+
 def _shown(movie: dict[str, Any]) -> dict[str, Any]:
     """The useful parts. Library pictures need the key, so only streaming ones can be passed on."""
     kept = ("id", "title", "year", "minutes", "rating", "overview", "watched", "services", "link")
@@ -43,8 +60,9 @@ def _shown(movie: dict[str, Any]) -> dict[str, Any]:
 async def _pick(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
     filters = {key: call.data[key] for key in ("genre", "length", "decade", "unwatched") if key in call.data}
+    as_id = _person_id(coordinator, call.data.get("person"))
     try:
-        answer = await coordinator.api.pick("together" if call.data["together"] else None, filters)
+        answer = await coordinator.api.pick(filters, together=call.data["together"], as_id=as_id)
     except OffTheShelfError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="cannot_pick", translation_placeholders={"reason": str(err)}

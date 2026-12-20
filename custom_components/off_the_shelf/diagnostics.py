@@ -13,10 +13,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: OffTheS
     status = coordinator.data.status
     return {
         "version": status.get("version"),
+        "household": bool(status.get("household")),
         "https": entry.data["url"].startswith("https"),
         "last_update_success": coordinator.last_update_success,
         "people": len(status.get("people", [])),
         "together": status.get("together"),
         "streaming_services": len(status.get("streaming", [])),
-        "votes": [vote["state"] for vote in coordinator.data.votes],
+        "votes": [vote.state for vote in coordinator.data.votes],
     }

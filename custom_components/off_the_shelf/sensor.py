@@ -12,21 +12,15 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import OffTheShelfCoordinator, OffTheShelfData, OffTheShelfEntry
+from .coordinator import VOTE_STATES, OffTheShelfCoordinator, OffTheShelfData, OffTheShelfEntry, Vote
 
 PARALLEL_UPDATES = 0
-# Off the Shelf's word for it, and ours
-VOTE_STATES = {"yours": "your_turn", "theirs": "waiting", "agreed": "agreed", "none": "no_match"}
 
 
-def _tonight(data: OffTheShelfData) -> dict[str, Any] | None:
-    return next((vote for vote in data.votes if vote["state"] == "agreed"), None)
-
-
-def _about(vote: dict[str, Any] | None) -> dict[str, Any]:
-    movie = (vote or {}).get("movie") or {}
+def _about(vote: Vote | None) -> dict[str, Any]:
+    movie = vote.movie if vote else {}
     return {
-        "person": vote["with"]["name"] if vote else None,
+        "people": vote.people if vote else [],
         "movie": movie.get("title"),
         "year": movie.get("year"),
         "minutes": movie.get("minutes"),
@@ -46,15 +40,15 @@ SENSORS = (
         key="vote",
         translation_key="vote",
         device_class=SensorDeviceClass.ENUM,
-        options=["idle", *VOTE_STATES.values()],
-        value=lambda data: VOTE_STATES.get(data.vote["state"]) if data.vote else "idle",
-        attributes=lambda data: _about(data.vote),
+        options=["idle", *VOTE_STATES],
+        value=lambda data: data.vote.state if data.vote else "idle",
+        attributes=lambda data: {"waiting_for": data.vote.waiting_for if data.vote else None} | _about(data.vote),
     ),
     OffTheShelfSensorDescription(
         key="tonight",
         translation_key="tonight",
-        value=lambda data: vote["movie"]["title"] if (vote := _tonight(data)) else None,
-        attributes=lambda data: {k: v for k, v in _about(_tonight(data)).items() if k != "movie"},
+        value=lambda data: data.tonight.movie.get("title") if data.tonight else None,
+        attributes=lambda data: {k: v for k, v in _about(data.tonight).items() if k != "movie"},
     ),
 )
 
@@ -73,14 +67,15 @@ class OffTheShelfSensor(CoordinatorEntity[OffTheShelfCoordinator], SensorEntity)
     entity_description: OffTheShelfSensorDescription
 
     def __init__(self, coordinator: OffTheShelfCoordinator, description: OffTheShelfSensorDescription) -> None:
-        """Belong to the person whose key it is."""
+        """Belong to the person whose key it is, or to everyone."""
         super().__init__(coordinator)
         entry = coordinator.config_entry
         self.entity_description = description
+        household = coordinator.data.status.get("household")
         self._attr_unique_id = f"{entry.unique_id}_{description.key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-            name=f"Off the Shelf {entry.title}",
+            name="Off the Shelf" if household else f"Off the Shelf {entry.title}",
             manufacturer="Off the Shelf",
             sw_version=coordinator.data.status.get("version"),
             entry_type=DeviceEntryType.SERVICE,

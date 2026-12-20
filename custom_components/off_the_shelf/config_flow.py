@@ -36,7 +36,10 @@ class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
             status = await OffTheShelf(async_get_clientsession(self.hass), address, key.strip()).status()
         except OffTheShelfError as err:
             return {}, {"base": ERRORS.get(type(err), "unknown")}
-        return {"me": status["me"], "data": {CONF_URL: address, CONF_API_KEY: key.strip()}}, {}
+        # A key for everyone belongs to the household, not to whoever made it
+        household = status.get("household")
+        owner = {"id": household, "name": "Everyone"} if household else status["me"]
+        return {"owner": owner, "data": {CONF_URL: address, CONF_API_KEY: key.strip()}}, {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Connect for the first time."""
@@ -44,9 +47,9 @@ class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             found, errors = await self._try(user_input[CONF_URL], user_input[CONF_API_KEY])
             if not errors:
-                await self.async_set_unique_id(found["me"]["id"])
+                await self.async_set_unique_id(found["owner"]["id"])
                 self._abort_if_unique_id_configured(updates=found["data"])
-                return self.async_create_entry(title=found["me"]["name"], data=found["data"])
+                return self.async_create_entry(title=found["owner"]["name"], data=found["data"])
         return self._form("user", user_input or {}, errors)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -56,7 +59,7 @@ class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             found, errors = await self._try(user_input[CONF_URL], user_input[CONF_API_KEY])
             if not errors:
-                await self.async_set_unique_id(found["me"]["id"])
+                await self.async_set_unique_id(found["owner"]["id"])
                 self._abort_if_unique_id_mismatch(reason="someone_else")
                 return self.async_update_reload_and_abort(entry, data=found["data"])
         return self._form("reconfigure", user_input or {CONF_URL: entry.data[CONF_URL]}, errors)
@@ -72,7 +75,7 @@ class OffTheShelfConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             found, errors = await self._try(entry.data[CONF_URL], user_input[CONF_API_KEY])
             if not errors:
-                await self.async_set_unique_id(found["me"]["id"])
+                await self.async_set_unique_id(found["owner"]["id"])
                 self._abort_if_unique_id_mismatch(reason="someone_else")
                 return self.async_update_reload_and_abort(entry, data=found["data"])
         return self.async_show_form(

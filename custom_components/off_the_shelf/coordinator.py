@@ -13,8 +13,34 @@ from .const import DOMAIN, LOGGER, UPDATE_EVERY
 
 type OffTheShelfEntry = ConfigEntry[OffTheShelfCoordinator]
 
-# When there's more than one vote, the one that needs attention most comes first
-URGENCY = ("yours", "agreed", "theirs", "none")
+# What the vote sensor can show. With more than one vote, the one that needs attention most comes first
+VOTE_STATES = ("your_turn", "agreed", "waiting", "no_match")
+
+
+@dataclass
+class Vote:
+    """A vote between two people, the same for both kinds of key."""
+
+    id: str
+    state: str | None
+    people: list[str]
+    waiting_for: str | None
+    movie: dict[str, Any]
+
+
+def _seen_by_one(vote: dict[str, Any], me: str) -> Vote:
+    """From a key that belongs to one person."""
+    them = vote["with"]["name"]
+    state = {"yours": "your_turn", "theirs": "waiting", "agreed": "agreed", "none": "no_match"}.get(vote["state"])
+    waiting_for = {"your_turn": me, "waiting": them}.get(state or "")
+    return Vote(vote["id"], state, [me, them], waiting_for, vote.get("movie") or {})
+
+
+def _seen_by_all(vote: dict[str, Any]) -> Vote:
+    """From a key for everyone, which doesn't take sides."""
+    state = {"open": "waiting", "agreed": "agreed", "none": "no_match"}.get(vote["state"])
+    names = {person["id"]: person["name"] for person in vote["people"]}
+    return Vote(vote["id"], state, list(names.values()), names.get(vote["turn"]), vote.get("movie") or {})
 
 
 @dataclass
@@ -22,12 +48,17 @@ class OffTheShelfData:
     """What Off the Shelf last said."""
 
     status: dict[str, Any]
-    votes: list[dict[str, Any]]
+    votes: list[Vote]
 
     @property
-    def vote(self) -> dict[str, Any] | None:
+    def vote(self) -> Vote | None:
         """The vote that matters most right now."""
         return self.votes[0] if self.votes else None
+
+    @property
+    def tonight(self) -> Vote | None:
+        """The vote that's been settled."""
+        return next((vote for vote in self.votes if vote.state == "agreed"), None)
 
 
 class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
@@ -43,7 +74,7 @@ class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
     async def _async_update_data(self) -> OffTheShelfData:
         try:
             status = await self.api.status()
-            votes = await self.api.votes()
+            answers = await self.api.votes()
         except KeyRefused as err:
             raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="key_refused") from err
         except OffTheShelfError as err:
@@ -52,5 +83,9 @@ class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
                 translation_key="cannot_update",
                 translation_placeholders={"reason": str(err)},
             ) from err
-        votes.sort(key=lambda vote: URGENCY.index(vote["state"]) if vote["state"] in URGENCY else len(URGENCY))
+        if status.get("household"):
+            votes = [_seen_by_all(vote) for vote in answers]
+        else:
+            votes = [_seen_by_one(vote, status["me"]["name"]) for vote in answers]
+        votes.sort(key=lambda vote: VOTE_STATES.index(vote.state) if vote.state else len(VOTE_STATES))
         return OffTheShelfData(status, votes)

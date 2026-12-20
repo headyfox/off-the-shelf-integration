@@ -79,3 +79,36 @@ async def test_all_of_it(hass):
         await sam.ask("keys/cancel", {"id": made["keys"][0]["id"]})
         with pytest.raises(KeyRefused):
             await OffTheShelf(session, URL, made["key"]).status()
+
+
+async def test_a_key_for_everyone(hass):
+    """One connection for both people, which clears when either of them does."""
+    async with aiohttp.ClientSession() as session:
+        sam, alex = await Browser(session, "sam").sign_in(), await Browser(session, "alex").sign_in()
+        made = await sam.ask("keys/new", {"name": "Home Assistant", "household": True})
+        if not made["keys"][-1].get("household"):
+            pytest.skip("this version of Off the Shelf doesn't have keys for everyone")
+        form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        given = {CONF_URL: URL, CONF_API_KEY: made["key"]}
+        entry = (await hass.config_entries.flow.async_configure(form["flow_id"], given))["result"]
+        await hass.async_block_till_done()
+
+        async def look():
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            state = hass.states.get("sensor.off_the_shelf_vote")
+            return state.state, state.attributes["waiting_for"]
+
+        data = {"config_entry_id": entry.entry_id, "person": "alex"}
+        answer = await hass.services.async_call(DOMAIN, "pick", data, blocking=True, return_response=True)
+        movie = answer["movie"]["id"]
+        await alex.ask("votes/send", {"to": sam.id, "movie": movie, "filters": {}})
+        assert await look() == ("waiting", "sam")
+        vote = (await sam.ask("votes"))["votes"][0]
+        await sam.ask("votes/answer", {"id": vote["id"], "movie": movie, "yes": True})
+        assert await look() == ("agreed", None)
+        assert hass.states.get("sensor.off_the_shelf_tonight_s_movie").state == answer["movie"]["title"]
+        await alex.ask("votes/end", {"id": vote["id"]})
+        assert await look() == ("idle", None)
+        await sam.ask("votes/end", {"id": vote["id"]})
+        await sam.ask("keys/cancel", {"id": made["keys"][-1]["id"]})
