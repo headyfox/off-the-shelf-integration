@@ -1,0 +1,16 @@
+{
+  "entity": {
+    "sensor": {
+      "vote": {
+        "default": "mdi:thumbs-up-down",
+        "state": {
+          "your_turn": "mdi:bell-ring",
+          "waiting": "mdi:timer-sand",
+          "agreed": "mdi:thumb-up"
+        }
+      },
+      "tonight": {"default": "mdi:movie-open-star"}
+    }
+  },
+  "services": {"pick": {"service": "mdi:movie-search"}}
+}
