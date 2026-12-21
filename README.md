@@ -2,16 +2,20 @@
 
 Connects Home Assistant to [Off the Shelf](https://github.com/headyfox/off-the-shelf), which picks a random movie and lets two people vote on it.
 
-> **Work in progress.** It connects, follows votes, and has dashboard cards for picking a movie and for voting.
+Pick a movie, search, send it to someone, and vote, from your dashboards. With triggers and blueprints for automations.
+
+![The picker card showing a movie, and the vote card showing three options to choose from](https://raw.githubusercontent.com/headyfox/off-the-shelf-integration/main/docs/cards.png)
+
+*The pictures use the made-up movies from Off the Shelf's demo.*
 
 ## What you need
 
 - Home Assistant 2026.11 or newer
-- Off the Shelf 0.3.0 or newer
+- Off the Shelf 0.3.0 or newer. One key for the whole household needs 0.4.0, and Seerr requests need 0.5.1
 
 ## Install
 
-1. Copy the `custom_components/off_the_shelf` folder into the `custom_components` folder next to your `configuration.yaml`. Make that folder if it isn't there.
+1. In Home Assistant, open the **Marketplace**, search for **Off the Shelf**, and download it. If it isn't listed, add `https://github.com/headyfox/off-the-shelf-integration` as a custom repository first, with the type **Integration**.
 2. Restart Home Assistant.
 3. In Off the Shelf, go to **Settings > Other apps** and create a key. If you're an administrator, tick **For everyone who picks together**, so one connection covers the household.
 4. In Home Assistant, go to **Settings > Devices & services > Add integration**, choose **Off the Shelf**, and enter its address and the key.
@@ -20,7 +24,9 @@ With a key for everyone, Home Assistant sees every vote, and tonight's movie is 
 
 With a key of your own, it picks and votes as you. Anyone else can add the integration again with theirs.
 
-To update, replace the folder and restart.
+The Marketplace tells you when there's an update.
+
+To install by hand instead, copy the `custom_components/off_the_shelf` folder into the `custom_components` folder next to your `configuration.yaml`, and restart. To update, replace the folder and restart.
 
 ## The picker card
 

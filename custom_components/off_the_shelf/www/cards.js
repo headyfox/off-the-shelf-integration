@@ -322,7 +322,7 @@ const VOTE_STYLE = `
   .ask{font-weight:600}
   .turn{position:absolute;top:12px;left:12px;padding:6px 12px;border-radius:8px;background:#000c;color:#fff;font-weight:700}
   .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;width:100%}
-  .choice{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:0;padding:0;border:0;background:none;color:inherit;text-align:left}
+  .choice{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;min-height:0;padding:0;border:0;background:none;color:inherit;text-align:left}
   .choice img,.choice .blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--secondary-background-color)}
   .choice span{font-weight:600;line-height:1.25;overflow-wrap:anywhere}
   .choice small{opacity:.8;font-weight:400}
