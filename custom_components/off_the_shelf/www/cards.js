@@ -13,6 +13,9 @@ const and = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${lis
 const time = minutes => minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${minutes}m`;
 const safe = link => /^https?:\/\//i.test(link || '') ? link : '';
 const TOGETHER = 'together';
+// A movie nobody can watch yet. The app's own Seerr connection decides whether it can be asked for.
+const unowned = m => !!m?.tmdb && Array.isArray(m.services) && !m.services.length;
+const requestText = r => r.state === 'asking' ? 'Requesting…' : r.state === 'available' ? 'Already in Seerr' : r.state === 'requested' ? (r.waiting ? 'Waiting for approval' : 'Requested') : 'Request';
 
 const STYLE = `
   :host{display:block;height:100%;color:var(--primary-text-color)}
@@ -46,11 +49,22 @@ const STYLE = `
   .says:empty{display:none}
   .credit{font-size:12px;opacity:.75}
   .busy .art,.busy h2,.busy .facts,.busy .overview{opacity:.45}
+  .search{display:flex;flex-direction:column;gap:10px;width:100%}
+  .search .row{flex-wrap:nowrap}
+  .search input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;padding:0 12px;border:2px solid currentColor;border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color);font:inherit}
+  .movie .search input{background:#000c;color:#fff}
+  .results{display:flex;flex-direction:column;gap:4px;max-height:360px;overflow:auto;margin:0;padding:0;list-style:none}
+  .results button{justify-content:flex-start;gap:12px;width:100%;min-height:64px;padding:6px;border:0;text-align:left;font-weight:400}
+  .results button:hover{background:var(--secondary-background-color)}
+  .movie .results button:hover{background:#fff2}
+  .results img,.results .blank{flex:none;width:36px;height:54px;object-fit:cover;border-radius:4px;background:var(--secondary-background-color)}
+  .results strong{display:block;font-weight:600}
+  .results small{opacity:.75}
   @media(prefers-reduced-motion:no-preference){.art,h2,.facts,.overview{transition:opacity .2s}}
 `;
 
 class OffTheShelfPicker extends HTMLElement {
-  #hass; #config = {}; #parts; #people = []; #me = null; #run = 0; #state; #options = null; #asked = 0; #tried = 0;
+  #hass; #config = {}; #parts; #people = []; #me = null; #run = 0; #state; #options = null; #asked = 0; #tried = 0; #typing; #looked = 0; #extras = 0;
 
   static getStubConfig(){ return {}; }
   static getConfigForm(){
@@ -81,6 +95,11 @@ class OffTheShelfPicker extends HTMLElement {
       says: el('p', {className: 'says', role: 'status'}),
       pick: el('button', {type: 'button', className: 'main', onclick: () => this.#pick()}),
       open: el('a', {className: 'button', target: '_blank', rel: 'noopener noreferrer'}), send: el('span', {className: 'row'}),
+      trailer: el('a', {className: 'button', target: '_blank', rel: 'noopener noreferrer', textContent: 'Trailer', hidden: true}),
+      request: el('button', {type: 'button', hidden: true, onclick: () => this.#request()}),
+      find: el('button', {type: 'button', textContent: 'Search', onclick: () => this.#openSearch()}),
+      query: el('input', {type: 'search', ariaLabel: 'Find a movie', placeholder: 'Find a movie', autocomplete: 'off', enterKeyHint: 'search', maxLength: 100}),
+      results: el('ul', {className: 'results'}), found: el('p', {className: 'says', role: 'status'}),
       filters: el('p', {className: 'filters'}), credit: el('p', {className: 'credit', textContent: 'Streaming availability from JustWatch, details from TMDB.'}),
     };
     p.genre = this.#select('Genre', 'genre'); p.length = this.#select('Length', 'length', Number); p.decade = this.#select('Decade', 'decade', Number);
@@ -88,7 +107,11 @@ class OffTheShelfPicker extends HTMLElement {
     p.on = el('span', {}, ', ', p.where);
     p.filters.append('Show me ', p.genre, ', ', p.length, ', from ', p.decade, p.on, ', that ', p.unwatched, '.');
     p.art.onerror = () => { p.art.hidden = true; };
-    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.overview, p.says, el('div', {className: 'row'}, p.pick, p.open, p.send), p.filters, p.credit));
+    p.search = el('div', {className: 'search', hidden: true}, el('div', {className: 'row'}, p.query, el('button', {type: 'button', textContent: 'Close', onclick: () => this.#closeSearch()})), p.found, p.results);
+    p.query.oninput = () => { clearTimeout(this.#typing); this.#typing = setTimeout(() => this.#search(), 400); };
+    p.query.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(this.#typing); this.#search(); } if (e.key === 'Escape') this.#closeSearch(); };
+    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.overview, p.says,
+      el('div', {className: 'row'}, p.pick, p.find, p.open, p.trailer, p.request, p.send), p.search, p.filters, p.credit));
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE}), p.card);
   }
   #select(label, name, as = String){
@@ -167,15 +190,64 @@ class OffTheShelfPicker extends HTMLElement {
     const {movie} = this.#state, state = this.#state, person = this.#person, run = this.#run;
     Object.assign(state, {busy: true, says: ''}); this.#draw();
     let result;
-    try { await this.#ask('send', {person: person.id, to: to.id, movie: movie.id, filters: this.#filters}); result = {sent: [to.id], says: `Sent to ${to.name}.`}; }
+    try { await this.#ask('send', {person: person.id, to: to.id, movie: movie.id, filters: this.#filters, specific: !!movie.searched}); result = {sent: [to.id], says: `Sent to ${to.name}.`}; }
     catch (err) { result = {says: err?.message || 'Couldn’t send it. Try again.'}; }
     if (run !== this.#run) return;
     Object.assign(state, result, {busy: false}); this.#draw();
   }
 
+  #openSearch(){ const p = this.#parts; p.search.hidden = false; p.query.focus(); p.query.select(); }
+  #closeSearch(){ const p = this.#parts; p.search.hidden = true; p.query.value = ''; p.results.replaceChildren(); p.found.textContent = ''; this.#looked++; p.find.focus(); }
+  async #search(){
+    const p = this.#parts, q = p.query.value.trim(), person = this.#person, looked = ++this.#looked;
+    if (q.length < 2 || !person) { p.results.replaceChildren(); p.found.textContent = ''; return; }
+    p.found.textContent = 'Searching…';
+    try {
+      const {movies, trouble} = await this.#ask('search', {person: person.id, query: q});
+      if (looked !== this.#looked) return;
+      p.results.replaceChildren(...movies.map(m => this.#result(m)));
+      p.found.textContent = trouble || (movies.length ? '' : `Nothing found for “${q}”.`);
+    } catch (err) { if (looked === this.#looked) { p.results.replaceChildren(); p.found.textContent = err?.message || 'Couldn’t search. Try again.'; } }
+  }
+  #result(m){
+    const picture = m.poster ? el('img', {src: m.poster.replace('/w780/', '/w185/'), alt: '', loading: 'lazy'}) : el('div', {className: 'blank'});
+    if (m.poster) picture.onerror = () => picture.replaceWith(el('div', {className: 'blank'}));
+    const where = unowned(m) ? (this.#person?.services.length ? 'Not in your library or on your services' : 'Not in your library') : m.services ? `On ${and(m.services)}` : m.from ? `In ${m.from}’s library` : 'In the library';
+    return el('li', {}, el('button', {type: 'button', onclick: () => this.#chooseMovie(m)}, picture,
+      el('span', {}, el('strong', {textContent: m.title + (m.year ? ` (${m.year})` : '')}), el('small', {textContent: where}))));
+  }
+  #chooseMovie(m){
+    this.#run++;
+    Object.assign(this.#state, {movie: {...m, searched: true}, problem: '', says: '', sent: [], busy: false});
+    this.#closeSearch(); this.#draw(); this.#parts.title.focus();
+  }
+
+  // The trailer, and whether the movie can be asked for. Looked up once for each movie on screen.
+  async #extra(m){
+    const person = this.#person, n = ++this.#extras, p = this.#parts;
+    p.trailer.hidden = p.request.hidden = true; this.#requestFor = null;
+    if (!m || !person) return;
+    if (m.trailers?.length || m.tmdb) this.#ask('trailer', {person: person.id, trailers: m.trailers || [], tmdb: m.tmdb || null})
+      .then(({url}) => { if (n === this.#extras && safe(url)) { p.trailer.href = url; p.trailer.hidden = false; } }).catch(() => {});
+    const selected = this.#filters.where?.[0], onSelected = m.services?.length && (!selected || m.services.some(name => person.services.some(s => s.id === selected && s.name === name)));
+    if (this.#together || !m.tmdb || !Array.isArray(m.services) || onSelected) return;           // together, only once you've both said yes
+    try {
+      const r = await this.#ask('seerr', {person: person.id, tmdb: String(m.tmdb)});
+      if (n === this.#extras && r.state) { this.#requestFor = {m, person}; this.#showRequest(r); }
+    } catch {}
+  }
+  #requestFor = null;
+  #showRequest(r){ const b = this.#parts.request; b.hidden = false; b.disabled = r.state !== 'none'; b.textContent = requestText(r); b.className = ''; }
+  async #request(){
+    const {m, person} = this.#requestFor, b = this.#parts.request, n = this.#extras;
+    b.disabled = true; b.textContent = 'Requesting…';
+    try { const r = await this.#ask('request', {person: person.id, tmdb: String(m.tmdb)}); if (n === this.#extras) this.#showRequest(r); }
+    catch (err) { if (n !== this.#extras) return; this.#showRequest({state: 'none'}); this.#state.says = err?.message || 'Couldn’t request it. Try again.'; this.#draw(); }
+  }
+
   #facts(m){
     const watching = this.#together ? 2 : 1, seen = m.seenBy || [];
-    const place = m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in your library';
+    const place = unowned(m) ? 'not in your library' : m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in your library';
     return [m.year, m.minutes && time(m.minutes), m.rating, place, m.watched && (watching > 1 && seen.length ? `watched by ${and(seen)}` : 'watched before')].filter(Boolean).join(', ');
   }
   #fill(select, choices, value){
@@ -206,10 +278,12 @@ class OffTheShelfPicker extends HTMLElement {
     p.overview.textContent = m?.overview || ''; p.overview.hidden = !m?.overview || this.#config.overview === false;
     p.says.textContent = s.trouble || s.problem || s.says || '';
 
-    p.pick.hidden = !ready; p.pick.disabled = s.busy;
+    p.pick.hidden = p.find.hidden = !ready; p.pick.disabled = s.busy;
+    const key = m ? `${person?.id} ${m.id} ${this.#together}` : '';
+    if (p.card.dataset.movie !== key) { p.card.dataset.movie = key; this.#extra(m); }
     p.pick.textContent = s.busy && !m ? 'Looking…' : m ? 'Pick something else' : s.problem ? 'Try again' : 'Pick a movie';
     const link = safe(m?.link);
-    p.open.hidden = !link; if (link) { p.open.href = link; p.open.textContent = m.services ? 'Where to stream it' : 'Open it'; }
+    p.open.hidden = !link; if (link) { p.open.href = link; p.open.textContent = unowned(m) ? 'See it on TMDB' : m.services ? 'Where to stream it' : 'Open it'; }
 
     // On a shared screen, "Together" doesn't say who's sending
     const others = m && ready && (this.#me || !this.#together) ? person.others : [], list = JSON.stringify([others, person?.id]);
@@ -311,6 +385,22 @@ class OffTheShelfVote extends HTMLElement {
     } catch {}
   }
 
+  // Whether tonight's movie can be asked for, once you've both said yes to one nobody has
+  #requests = new Map();
+  async #lookUp(v, m){
+    const key = `${v.person} ${m.tmdb}`;
+    if (this.#requests.has(key)) return;
+    this.#requests.set(key, null);
+    try { const r = await this.#ask('seerr', {person: v.person, tmdb: String(m.tmdb)}); if (r.state) { this.#requests.set(key, r); this.#draw(); } } catch {}
+  }
+  async #request(v, m){
+    const key = `${v.person} ${m.tmdb}`;
+    this.#requests.set(key, {state: 'asking'}); this.#says = ''; this.#draw();
+    try { this.#requests.set(key, await this.#ask('request', {person: v.person, tmdb: String(m.tmdb)})); }
+    catch (err) { this.#requests.set(key, {state: 'none'}); this.#says = err?.message || 'Couldn’t request it. Try again.'; }
+    this.#draw();
+  }
+
   #build(){
     const p = this.#parts = {
       art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}), turn: el('div', {className: 'turn'}),
@@ -326,7 +416,7 @@ class OffTheShelfVote extends HTMLElement {
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE + VOTE_STYLE}), p.card);
   }
   #facts(m){
-    const place = m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in the library';
+    const place = unowned(m) ? 'not in your library' : m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in the library';
     return [m.year, m.minutes && time(m.minutes), m.rating, place].filter(Boolean).join(', ');
   }
   #buttons(list){
@@ -338,7 +428,7 @@ class OffTheShelfVote extends HTMLElement {
         ? el('a', {className: 'button', href: b.href, target: '_blank', rel: 'noopener noreferrer', textContent: b.text})
         : el('button', {type: 'button', className: b.main ? 'main' : '', textContent: b.text})));
     }
-    [...p.buttons.children].forEach((x, i) => { if (!list[i].href) { x.onclick = list[i].run; x.disabled = this.#busy; } });
+    [...p.buttons.children].forEach((x, i) => { if (!list[i].href) { x.onclick = list[i].run; x.disabled = this.#busy || !list[i].run; } });
   }
   #quiet(icon, text){
     const p = this.#parts;
@@ -393,7 +483,10 @@ class OffTheShelfVote extends HTMLElement {
     if (m) this.#trailer(m);
     const trailer = m && this.#trailers.get(`${v.person} ${m.id}`), link = safe(m?.link);
     const extra = [trailer && {text: 'Trailer', href: trailer}].filter(Boolean);
-    const buttons = v.state === 'agreed' ? [link && {text: m.services ? 'Where to stream it' : 'Open it', href: link}, ...extra, {text: 'Clear', run: () => this.#act('end')}]
+    if (v.state === 'agreed' && unowned(m)) this.#lookUp(v, m);
+    const asked = v.state === 'agreed' && this.#requests.get(`${v.person} ${m?.tmdb}`);
+    const request = asked && {text: requestText(asked), run: asked.state === 'none' ? () => this.#request(v, m) : null};
+    const buttons = v.state === 'agreed' ? [link && !unowned(m) && {text: m.services ? 'Where to stream it' : 'Open it', href: link}, ...extra, request, {text: 'Clear', run: () => this.#act('end')}]
       : v.state === 'none' ? [{text: 'OK', main: true, run: () => this.#act('end')}]
       : several ? [{text: v.options.length === 2 ? 'Neither of these' : 'None of these', run: () => this.#act('answer', {yes: false, movie: null})}]
       : this.#looking ? [{text: 'Choose this one', main: true, run: () => this.#act('answer', {yes: true, movie: m.id})}, ...extra, {text: 'Back to the others', run: () => { this.#looking = null; this.#draw(); }}]

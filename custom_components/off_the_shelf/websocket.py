@@ -19,7 +19,7 @@ from .people import Person, all_people
 PICTURE = re.compile(r"^api/(poster|backdrop)/([0-9a-fA-F-]{36})/([0-9a-zA-Z-]{1,36})(\?|$)")
 KEPT = (
     *("id", "title", "year", "minutes", "rating", "overview", "watched", "seenBy", "from"),
-    *("services", "link", "tmdb", "trailers"),
+    *("services", "link", "tmdb", "trailers", "also"),
 )
 YOUTUBE = re.compile(r"^[\w-]{11}$")
 # Which vote to show first: one waiting for an answer, then tonight's movie
@@ -137,13 +137,15 @@ async def _pick(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dic
         probatio.Required("to"): str,
         probatio.Required("movie"): str,
         probatio.Optional("filters", default=dict): FILTERS,
+        probatio.Optional("specific", default=False): bool,
     }
 )
 @websocket_api.async_response
 @_as_person
 async def _send(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
     """Start a vote."""
-    await person.coordinator.api.send(msg["to"], msg["movie"], msg["filters"], as_id=person.as_id)
+    api = person.coordinator.api
+    await api.send(msg["to"], msg["movie"], msg["filters"], specific=msg["specific"], as_id=person.as_id)
     await person.coordinator.async_request_refresh()
     return {}
 
@@ -238,8 +240,63 @@ async def _trailer(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> 
     return {"url": f"https://www.youtube.com/watch?v={found}" if found and YOUTUBE.match(found) else None}
 
 
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/search",
+        probatio.Required("person"): str,
+        probatio.Required("query"): probatio.All(str, probatio.Length(max=100)),
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _search(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Movies by name."""
+    found = await person.coordinator.api.search(msg["query"], as_id=person.as_id)
+    return {
+        "movies": [_shown(hass, person, movie) for movie in found.get("movies", [])][:24],
+        "trouble": found.get("trouble") or "",
+    }
+
+
+TMDB_ID = probatio.All(str, probatio.Match(r"^\d{1,9}$"))
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/seerr",
+        probatio.Required("person"): str,
+        probatio.Required("tmdb"): TMDB_ID,
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _seerr(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Whether Seerr has it, or has been asked for it. Nothing to say if Seerr isn't connected, or the app is older."""
+    try:
+        found = await person.coordinator.api.seerr(msg["tmdb"], as_id=person.as_id)
+    except OffTheShelfError:
+        return {"state": None}
+    return {"state": found.get("state"), "waiting": bool(found.get("waiting"))}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/request",
+        probatio.Required("person"): str,
+        probatio.Required("tmdb"): TMDB_ID,
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _request(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Ask Seerr for a movie, under the person's own Seerr account."""
+    found = await person.coordinator.api.request(msg["tmdb"], as_id=person.as_id)
+    return {"state": found.get("state"), "waiting": bool(found.get("waiting"))}
+
+
 @callback
 def add_commands(hass: HomeAssistant) -> None:
     """Let the cards ask."""
-    for command in (_people, _options, _pick, _send, _votes, _answer, _end, _trailer):
+    commands = (_people, _options, _pick, _send, _votes, _answer, _end, _trailer, _search, _seerr, _request)
+    for command in commands:
         websocket_api.async_register_command(hass, command)
