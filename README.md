@@ -15,7 +15,9 @@ Pick a movie, search, send it to someone, and vote, from your dashboards. With t
 
 ## Install
 
-1. In Home Assistant, open the **Marketplace**, search for **Off the Shelf**, and download it. If it isn't listed, add `https://github.com/headyfox/off-the-shelf-integration` as a custom repository first, with the type **Integration**.
+[![Open your Home Assistant and show Off the Shelf in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=headyfox&repository=off-the-shelf-integration&category=integration)
+
+1. Use the button above to open it in your Home Assistant's Marketplace, and download it. Or go to **Settings > Marketplace**, choose **Add from link**, and enter `headyfox/off-the-shelf-integration`.
 2. Restart Home Assistant.
 3. In Off the Shelf, go to **Settings > Other apps** and create a key. If you're an administrator, tick **For everyone who picks together**, so one connection covers the household.
 4. In Home Assistant, go to **Settings > Devices & services > Add integration**, choose **Off the Shelf**, and enter its address and the key.
