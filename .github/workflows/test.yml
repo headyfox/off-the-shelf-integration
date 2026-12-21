@@ -29,7 +29,6 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -q -r requirements_test.txt ruff
-      - run: pip freeze | grep -iE "bluetooth|bleak" ; pip index versions habluetooth 2>/dev/null | head -3
       - name: Start Off the Shelf with made-up movies
         run: |
           (cd app && PORT=18095 nohup node tests/demo.js --seerr > ../demo.log 2>&1 &)
