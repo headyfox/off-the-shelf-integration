@@ -1,0 +1,14 @@
+name: Marketplace
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+jobs:
+  hacs:
+    name: Marketplace check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
