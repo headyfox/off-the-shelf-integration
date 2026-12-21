@@ -31,7 +31,7 @@ jobs:
       - run: pip install -q -r requirements_test.txt ruff
       - name: Start Off the Shelf with made-up movies
         run: |
-          (cd app && PORT=18095 nohup node tests/demo.js > ../demo.log 2>&1 &)
+          (cd app && PORT=18095 nohup node tests/demo.js --seerr > ../demo.log 2>&1 &)
           for i in $(seq 30); do grep -q "Demo ready" demo.log && exit 0; sleep 1; done
           cat demo.log; exit 1
       - run: pytest -q -rs --ignore=app
@@ -64,7 +64,7 @@ jobs:
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Start Off the Shelf and Home Assistant
         run: |
-          (cd app && PORT=18095 nohup node tests/demo.js > ../demo.log 2>&1 &)
+          (cd app && PORT=18095 nohup node tests/demo.js --seerr > ../demo.log 2>&1 &)
           mkdir -p config && cp -r custom_components config/
           docker run -d --name ha --network host -v "$PWD/config:/config" "ghcr.io/home-assistant/home-assistant:${{ matrix.home-assistant }}"
           for i in $(seq 90); do curl -sf http://127.0.0.1:8123/api/onboarding > /dev/null && grep -q "Demo ready" demo.log && exit 0; sleep 2; done

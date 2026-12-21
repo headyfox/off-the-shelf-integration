@@ -231,3 +231,40 @@ async def test_clearing_from_an_automation(hass, entry, answers):
     ended = calls_now(mock, "/api/votes/end")
     assert ended.query == {}, "for everyone, not as one person"
     assert next(call[2] for call in mock.mock_calls if call[1].path == "/api/votes/end") == {"id": "v9"}
+
+
+async def test_searching_and_requesting(hass, ask, hass_admin_user, aioclient_mock):
+    """As the person, with library pictures passed through Home Assistant."""
+    hass_admin_user.name = "Sam"
+    found = [MOVIE | {"poster": f"api/poster/{SAM}/m1?tag=x", "also": ["Netflix"]}, MOVIE | {"id": "tmdb-5", "services": [], "tmdb": "5"}]
+    aioclient_mock.get(f"{URL}/api/search", json={"movies": found, "trouble": ""})
+    answer = await ask("search", person=SAM, query="paper jury")
+    assert [m["id"] for m in answer["movies"]] == ["m1", "tmdb-5"]
+    assert answer["movies"][0]["poster"].startswith(f"/api/{DOMAIN}/picture/")
+    assert answer["movies"][0]["also"] == ["Netflix"]
+    assert calls_now(aioclient_mock, "/api/search").query == {"as": SAM, "q": "paper jury"}
+
+    aioclient_mock.get(f"{URL}/api/seerr", json={"state": "requested", "waiting": True})
+    assert await ask("seerr", person=SAM, tmdb="5") == {"state": "requested", "waiting": True}
+    aioclient_mock.post(f"{URL}/api/seerr/request", json={"state": "requested", "waiting": False})
+    assert await ask("request", person=SAM, tmdb="5") == {"state": "requested", "waiting": False}
+    sent = next(call for call in aioclient_mock.mock_calls if call[1].path == "/api/seerr/request")
+    assert (sent[1].query, sent[2]) == ({"as": SAM}, {"tmdb": 5})
+    assert (await ask("request", person=ALEX, tmdb="5"))["code"] == "unauthorized"
+    assert (await ask("seerr", person=SAM, tmdb="5; drop"))["code"] == "invalid_format"
+
+
+async def test_older_apps_and_no_seerr(hass, ask, hass_admin_user, aioclient_mock):
+    """No Request button, rather than an error."""
+    hass_admin_user.name = "Sam"
+    aioclient_mock.get(f"{URL}/api/seerr", json={"error": "Not found"}, status=404)
+    assert await ask("seerr", person=SAM, tmdb="5") == {"state": None}
+
+
+async def test_sending_what_was_searched_for(hass, ask, hass_admin_user, aioclient_mock):
+    """A no to it ends the vote, as in the app."""
+    hass_admin_user.name = "Sam"
+    aioclient_mock.post(f"{URL}/api/votes/send", json={"votes": []})
+    await ask("send", person=SAM, to=ALEX, movie="tmdb-5", specific=True)
+    sent = next(call[2] for call in aioclient_mock.mock_calls if call[1].path == "/api/votes/send")
+    assert sent == {"to": ALEX, "movie": "tmdb-5", "filters": {}, "specific": True}

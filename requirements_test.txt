@@ -1,1 +1,3 @@
 pytest-homeassistant==2026.12.0
+# 10.0.0 removed something Home Assistant's test kit expects. Only for testing; the integration doesn't use Bluetooth
+habluetooth<10

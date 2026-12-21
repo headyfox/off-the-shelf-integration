@@ -110,9 +110,24 @@ class OffTheShelf:
         """The genres and decades to choose from."""
         return await self._ask("options", None, as_id, **({"who": "together"} if together else {}))
 
-    async def send(self, to: str, movie: str, filters: dict[str, Any], *, as_id: str | None = None) -> None:
-        """Send someone a movie to vote on."""
-        await self._ask("votes/send", {"to": to, "movie": movie, "filters": filters}, as_id)
+    async def send(
+        self, to: str, movie: str, filters: dict[str, Any], *, specific: bool = False, as_id: str | None = None
+    ) -> None:
+        """Send someone a movie to vote on. specific: it was searched for, so a no doesn't bring up another."""
+        body = {"to": to, "movie": movie, "filters": filters} | ({"specific": True} if specific else {})
+        await self._ask("votes/send", body, as_id)
+
+    async def search(self, query: str, *, as_id: str | None = None) -> dict[str, Any]:
+        """Movies by name, in the library and elsewhere."""
+        return await self._ask("search", None, as_id, q=query)
+
+    async def seerr(self, tmdb: str, *, as_id: str | None = None) -> dict[str, Any]:
+        """Whether Seerr has a movie. state is None when Seerr isn't connected."""
+        return await self._ask("seerr", None, as_id, tmdb=tmdb)
+
+    async def request(self, tmdb: str, *, as_id: str | None = None) -> dict[str, Any]:
+        """Request a movie in Seerr, as the person."""
+        return await self._ask("seerr/request", {"tmdb": int(tmdb)}, as_id)
 
     async def picture(self, kind: str, owner: str, movie: str) -> tuple[str, bytes]:
         """A poster or backdrop from the library: what kind of file it is, and the file."""

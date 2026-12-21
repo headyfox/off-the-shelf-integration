@@ -127,3 +127,20 @@ test('voting', async () => {
   assert.deepEqual([note.state, note.by], ['cleared', 'Home Assistant']);
   await save([{type: 'custom:off-the-shelf-picker'}]);
 });
+
+test('searching and requesting', async () => {
+  const {page, card} = await open(sam, {width: 390, height: 844});
+  await card.getByRole('button', {name: 'Just me'}).click();
+  await card.getByRole('button', {name: 'Search'}).click();
+  // in the demo, movies from 5001 are only online, and Seerr has none of them yet
+  const {movies} = await shelf('search?q=' + encodeURIComponent('Electric Engine'), samShelf);
+  const wanted = movies.find(m => m.services?.length === 0);
+  assert.ok(wanted, 'the demo has one nobody has');
+  await card.getByLabel('Find a movie').fill(wanted.title);
+  await card.locator('.results button', {hasText: wanted.title}).first().click();
+  await card.locator('h2', {hasText: wanted.title}).waitFor();
+  assert.match(await card.locator('.facts').innerText(), /not in your library/);
+  await card.getByRole('button', {name: 'Request', exact: true}).click();
+  await card.getByRole('button', {name: /Waiting for approval|Requested/}).waitFor();
+  await page.screenshot({path: 'search.png'});
+});

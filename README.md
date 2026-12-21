@@ -26,7 +26,9 @@ To update, replace the folder and restart.
 
 On a dashboard, choose **Edit > Add card**, and search for **Off the Shelf picker**. It comes with the integration, so there's nothing else to install. If it isn't in the list, reload the page. In the app, close it and open it again.
 
-It picks a movie, remembers your filters, and can send the movie to someone to vote on.
+It picks a movie, remembers your filters, and can send the movie to someone to vote on. **Search** finds a movie by name.
+
+With Seerr connected in Off the Shelf, a movie you don't have gets a **Request** button when picking for yourself. Picking together, it's on the vote card once you've both said yes. Requests go in under the person's own Seerr account.
 
 - **On your own account**, it picks as you. It recognizes you when your name is the same in Home Assistant and Off the Shelf. If it isn't, go to **Settings > Devices & services > Off the Shelf > Configure**, and choose whose account is whose.
 - **On an account you share**, such as a wall tablet's, it has a button for each person.
