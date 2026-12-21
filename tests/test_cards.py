@@ -266,6 +266,5 @@ async def test_sending_what_was_searched_for(hass, ask, hass_admin_user, aioclie
     hass_admin_user.name = "Sam"
     aioclient_mock.post(f"{URL}/api/votes/send", json={"votes": []})
     await ask("send", person=SAM, to=ALEX, movie="tmdb-5", specific=True)
-    assert calls_now(aioclient_mock, "/api/votes/send") and next(
-        call[2] for call in aioclient_mock.mock_calls if call[1].path == "/api/votes/send"
-    ) == {"to": ALEX, "movie": "tmdb-5", "filters": {}, "specific": True}
+    sent = next(call[2] for call in aioclient_mock.mock_calls if call[1].path == "/api/votes/send")
+    assert sent == {"to": ALEX, "movie": "tmdb-5", "filters": {}, "specific": True}
