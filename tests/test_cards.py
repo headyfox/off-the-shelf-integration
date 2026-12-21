@@ -268,3 +268,68 @@ async def test_sending_what_was_searched_for(hass, ask, hass_admin_user, aioclie
     await ask("send", person=SAM, to=ALEX, movie="tmdb-5", specific=True)
     sent = next(call[2] for call in aioclient_mock.mock_calls if call[1].path == "/api/votes/send")
     assert sent == {"to": ALEX, "movie": "tmdb-5", "filters": {}, "specific": True}
+
+
+def _poll(state="open", phase="voting", answer="waiting", chooser=None, mine=False):
+    return {
+        "id": "p1", "kind": "poll", "state": state, "phase": phase, "reason": None, "by": {"id": SAM, "name": "Sam"}, "mine": mine,
+        "people": [{"id": SAM, "name": "Sam", "answer": "in"}, {"id": ALEX, "name": "Alex", "answer": answer}],
+        "movie": MOVIE | {"poster": f"api/poster/{SAM}/m1?tag=x"}, "options": None, "sentBy": {"id": SAM, "name": "Sam"},
+        "answer": answer, "picks": [], "need": 2, "ins": 1, "chooser": chooser, "next": None, "deadline": 1,
+    }
+
+
+async def test_polls_on_a_shared_account(hass, ask, hass_admin_user, aioclient_mock):
+    """Each poll once, as seen by whoever has to answer it."""
+    hass_admin_user.name = "Tablet"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/votes?as={SAM}", json={"votes": [], "polls": [_poll(answer="in", mine=True) | {"answer": "in"}]})
+    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": [], "polls": [_poll()]})
+    answer = await ask("votes")
+    [poll] = answer["polls"]
+    assert (poll["person"], poll["name"], poll["answer"], poll["by"], poll["mine"]) == (ALEX, "Alex", "waiting", "Sam", False)
+    assert poll["movie"]["poster"].startswith(f"/api/{DOMAIN}/picture/")
+    assert [p["name"] for p in poll["people"]] == ["Sam", "Alex"]
+    assert all(call[1].query.get("polls") == "1" for call in aioclient_mock.mock_calls)
+
+
+async def test_my_turn_after_a_tie(hass, ask, hass_admin_user, aioclient_mock):
+    """Whoever picks next sees it as their turn."""
+    hass_admin_user.name = "Alex"
+    aioclient_mock.clear_requests()
+    tie = _poll(phase="choosing", answer="no", chooser={"id": ALEX, "name": "Alex"}) | {"next": {"id": SAM, "name": "Sam"}}
+    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": [], "polls": [tie]})
+    [poll] = (await ask("votes"))["polls"]
+    assert (poll["my_turn"], poll["chooser"], poll["next"]) == (True, "Alex", "Sam")
+
+
+async def test_older_apps_have_no_polls(hass, ask, hass_admin_user, aioclient_mock):
+    """Without the beta, there are none, and nothing goes wrong."""
+    hass_admin_user.name = "Alex"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/votes?as={ALEX}", json={"votes": []})
+    assert (await ask("votes"))["polls"] == []
+
+
+async def test_poll_actions(hass, ask, hass_admin_user, aioclient_mock):
+    """Each is passed on as the person."""
+    hass_admin_user.name = "Alex"
+    for path in ("answer", "decide", "surprise", "now", "cancel", "end", "start"):
+        aioclient_mock.post(f"{URL}/api/polls/{path}", json={"polls": []})
+    await ask("poll", person=ALEX, poll="p1", action="answer", answer="out")
+    await ask("poll", person=ALEX, poll="p1", action="answer", picks=["m1"])
+    await ask("poll", person=ALEX, poll="p1", action="pass")
+    await ask("poll", person=ALEX, poll="p1", action="stop")
+    await ask("poll", person=ALEX, poll="p1", action="surprise")
+    await ask("start_poll", person=ALEX, to=[SAM, "kim"], movie="m1", minutes=15)
+    sent = [(call[1].path, call[1].query, call[2]) for call in aioclient_mock.mock_calls if call[1].path.startswith("/api/polls/")]
+    assert sent == [
+        ("/api/polls/answer", {"as": ALEX}, {"id": "p1", "answer": "out", "picks": None}),
+        ("/api/polls/answer", {"as": ALEX}, {"id": "p1", "answer": None, "picks": ["m1"]}),
+        ("/api/polls/decide", {"as": ALEX}, {"id": "p1", "choice": "pass"}),
+        ("/api/polls/decide", {"as": ALEX}, {"id": "p1", "choice": "end"}),
+        ("/api/polls/surprise", {"as": ALEX}, {"id": "p1"}),
+        ("/api/polls/start", {"as": ALEX}, {"to": [SAM, "kim"], "movie": "m1", "minutes": 15, "specific": False, "filters": {}}),
+    ]
+    assert (await ask("poll", person=ALEX, poll="p1", action="delete"))["code"] == "invalid_format"
+    assert (await ask("start_poll", person=ALEX, to=[SAM], movie="m1", minutes=20))["code"] == "invalid_format"

@@ -186,11 +186,16 @@ class OffTheShelfPicker extends HTMLElement {
     Object.assign(state, found, {busy: false});
     this.#draw();
   }
+  // to: one person, or everyone, which starts a group poll (beta) that waits 30 minutes for answers
   async #send(to){
-    const {movie} = this.#state, state = this.#state, person = this.#person, run = this.#run;
+    const {movie} = this.#state, state = this.#state, person = this.#person, run = this.#run, all = to === 'everyone';
     Object.assign(state, {busy: true, says: ''}); this.#draw();
     let result;
-    try { await this.#ask('send', {person: person.id, to: to.id, movie: movie.id, filters: this.#filters, specific: !!movie.searched}); result = {sent: [to.id], says: `Sent to ${to.name}.`}; }
+    try {
+      if (all) await this.#ask('start_poll', {person: person.id, to: person.others.map(o => o.id), movie: movie.id, minutes: 30, filters: this.#filters, specific: !!movie.searched});
+      else await this.#ask('send', {person: person.id, to: to.id, movie: movie.id, filters: this.#filters, specific: !!movie.searched});
+      result = {sent: [all ? 'everyone' : to.id], says: all ? 'Sent to everyone. They have 30 minutes to answer.' : `Sent to ${to.name}.`};
+    }
     catch (err) { result = {says: err?.message || 'Couldn’t send it. Try again.'}; }
     if (run !== this.#run) return;
     Object.assign(state, result, {busy: false}); this.#draw();
@@ -287,8 +292,12 @@ class OffTheShelfPicker extends HTMLElement {
 
     // On a shared screen, "Together" doesn't say who's sending
     const others = m && ready && (this.#me || !this.#together) ? person.others : [], list = JSON.stringify([others, person?.id]);
-    if (p.send.dataset.list !== list) { p.send.dataset.list = list; p.send.replaceChildren(...others.map(o => el('button', {type: 'button', value: o.id, onclick: () => this.#send(o)}))); }
-    [...p.send.children].forEach((b, i) => { const sent = s.sent.includes(b.value); b.disabled = s.busy || sent; b.textContent = sent ? 'Sent' : `Send to ${others[i].name}`; });
+    if (p.send.dataset.list !== list) {
+      p.send.dataset.list = list;
+      const group = others.length > 1 ? [el('button', {type: 'button', value: 'everyone', onclick: () => this.#send('everyone')})] : [];
+      p.send.replaceChildren(...others.map(o => el('button', {type: 'button', value: o.id, onclick: () => this.#send(o)})), ...group);
+    }
+    [...p.send.children].forEach((b, i) => { const sent = s.sent.includes(b.value); b.disabled = s.busy || sent; b.textContent = sent ? 'Sent' : b.value === 'everyone' ? 'Send to everyone' : `Send to ${others[i].name}`; });
     p.send.hidden = !others.length;
 
     const o = this.#options, f = s.filters, services = person?.services || [];
@@ -314,6 +323,13 @@ if (!window.customCards.some(card => card.type === 'off-the-shelf-picker')) wind
 
 // The vote card. It shows the vote that needs something first: an answer, then tonight's movie.
 const VOTE_STYLE = `
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips span{padding:3px 10px;border-radius:6px;background:var(--secondary-background-color)}
+  .movie .chips span{background:#2c2f36}
+  .chips .in{background:var(--primary-text-color);color:var(--card-background-color,#fff);font-weight:700}
+  .movie .chips .in{background:#fff;color:#111}
+  .chips .waiting{background:none;border:1px dashed currentColor;opacity:.8}
+  .choice[aria-pressed=true] img,.choice[aria-pressed=true] .blank{outline:3px solid var(--primary-color);outline-offset:2px}
   ha-card{min-height:0;justify-content:flex-start}
   ha-card.movie{min-height:300px;justify-content:flex-end}
   .quiet{display:flex;align-items:center;gap:12px;padding:14px 16px;min-height:28px}
@@ -330,12 +346,12 @@ const VOTE_STYLE = `
 const ORDER = ['yours', 'agreed', 'none', 'theirs'];
 
 class OffTheShelfVote extends HTMLElement {
-  #hass; #parts; #votes = null; #shared = false; #trouble = ''; #says = ''; #busy = false; #looking = null;
+  #hass; #parts; #votes = null; #polls = []; #picks = new Set(); #shared = false; #trouble = ''; #says = ''; #busy = false; #looking = null;
   #asked = 0; #seen = ''; #timer; #trailers = new Map();
 
   static getStubConfig(){ return {}; }
   setConfig(config){ this.#draw(); }
-  getCardSize(){ return this.#vote && this.#vote.state !== 'theirs' ? 7 : 1; }
+  getCardSize(){ return this.#poll || (this.#vote && this.#vote.state !== 'theirs') ? 7 : 1; }
   getGridOptions(){ return {columns: 12, min_columns: 6, rows: 'auto'}; }
 
   set hass(hass){
@@ -352,16 +368,25 @@ class OffTheShelfVote extends HTMLElement {
   disconnectedCallback(){ clearInterval(this.#timer); }
 
   get #vote(){ return this.#votes?.[0] || null; }
+  // A group poll comes first when it needs something from you, or has settled tonight's movie
+  get #poll(){
+    const p = this.#polls[0], v = this.#vote;
+    if (!p) return null;
+    const urgent = (p.state === 'open' && p.phase === 'voting' && p.answer === 'waiting') || p.my_turn;
+    return urgent || !v || v.state !== 'yours' && (p.state === 'agreed' || v.state === 'theirs') ? p : null;
+  }
   #ask(type, more = {}){ return this.#hass.callWS({type: `off_the_shelf/${type}`, ...more}); }
 
   async #load(){
     if (!this.#hass) return;
     const asked = ++this.#asked;
     try {
-      const {votes, connected, shared} = await this.#ask('votes');
+      const {votes, polls, connected, shared} = await this.#ask('votes');
       if (asked !== this.#asked || this.#busy) return;
-      const before = this.#vote;
-      this.#votes = votes; this.#shared = shared;
+      const before = this.#vote, was = this.#poll;
+      this.#votes = votes; this.#polls = polls || []; this.#shared = shared;
+      const now = this.#poll;
+      if (was?.id !== now?.id || was?.state !== now?.state || was?.phase !== now?.phase) { this.#picks = new Set(now?.picks || []); this.#says = ''; }
       this.#trouble = connected ? '' : 'Off the Shelf isn’t connected. Check it under Settings > Devices & services.';
       if (before?.id !== this.#vote?.id || before?.state !== this.#vote?.state) { this.#looking = null; this.#says = ''; }
     } catch { if (asked === this.#asked) this.#trouble = 'Couldn’t reach the Off the Shelf integration. Reload the page to try again.'; }
@@ -375,12 +400,12 @@ class OffTheShelfVote extends HTMLElement {
     this.#busy = false; this.#asked++;
     await this.#load();
   }
-  async #trailer(m){
-    const key = `${this.#vote.person} ${m.id}`;
+  async #trailer(m, person = this.#vote.person){
+    const key = `${person} ${m.id}`;
     if (this.#trailers.has(key) || (!m.trailers?.length && !m.tmdb)) return;
     this.#trailers.set(key, null);
     try {
-      const {url} = await this.#ask('trailer', {person: this.#vote.person, trailers: m.trailers || [], tmdb: m.tmdb || null});
+      const {url} = await this.#ask('trailer', {person, trailers: m.trailers || [], tmdb: m.tmdb || null});
       this.#trailers.set(key, safe(url) || null); this.#draw();
     } catch {}
   }
@@ -401,8 +426,75 @@ class OffTheShelfVote extends HTMLElement {
     this.#draw();
   }
 
+  async #pollAct(q, action, more = {}){
+    this.#busy = true; this.#says = ''; this.#draw();
+    try { await this.#ask('poll', {person: q.person, poll: q.id, action, ...more}); }
+    catch (err) { this.#says = err?.message || 'That didn’t work. Try again.'; }
+    this.#busy = false; this.#asked++;
+    await this.#load();
+  }
+  // A group poll: answering it, taking a turn after a tie, or where it stands
+  #drawPoll(q){
+    const p = this.#parts, title = q.options ? and(q.options.map(m => m.title)) : q.movie?.title || '';
+    const left = q.deadline ? `${Math.max(1, Math.ceil((q.deadline - Date.now()) / 60000))} min left` : '';
+    const voting = q.state === 'open' && q.phase === 'voting', toAnswer = voting && q.answer === 'waiting';
+    const pass = {text: q.next ? `Pass to ${q.next}` : 'Pass', run: () => this.#pollAct(q, 'pass')};
+    if (q.state === 'open' && !voting && !q.my_turn) return this.#quiet('mdi:timer-sand', q.phase === 'cycle' ? `Everyone’s had a turn. Waiting for ${q.chooser} to decide.` : `It’s a tie. ${q.chooser} is picking what’s next.`);
+    const several = toAnswer && q.options, m = (q.state === 'agreed' || toAnswer) && !several ? q.movie : null;
+    p.quiet.hidden = true; p.inside.hidden = false;
+    p.card.classList.toggle('movie', !!m); p.card.classList.toggle('busy', this.#busy);
+    const art = m && (m.backdrop || m.poster) || '';
+    if (p.art.getAttribute('src') !== art) { p.art.hidden = !art; art ? p.art.src = art : p.art.removeAttribute('src'); }
+    p.shade.hidden = !m;
+    p.turn.hidden = !this.#shared || !(toAnswer || q.my_turn); p.turn.textContent = `${q.name}’s turn`;
+    p.space.hidden = !m && p.turn.hidden;
+    const from = q.mine ? 'Your poll' : q.sent_by && q.sent_by !== 'Someone' ? `Poll from ${q.sent_by}` : 'New in the group poll';
+    p.ask.textContent = q.state === 'agreed' ? 'Tonight’s movie. Most of you said yes' : q.state === 'ended' ? ''
+      : q.my_turn ? (q.phase === 'cycle' ? 'Everyone’s had a turn, and it’s back to you' : `It’s a tie${left ? ` · ${left}` : ''}`)
+      : toAnswer ? `${from}${left ? ` · ${left}` : ''}` : `${q.mine ? 'Your poll' : `${q.by}’s poll`}${left ? ` · ${left}` : ''}`;
+    p.ask.hidden = !p.ask.textContent;
+    p.title.textContent = q.state === 'ended' ? ({cancelled: `${q.by} cancelled the poll`, passed: `Most of you passed on ${title}`, 'no-movie': 'No movie tonight'}[q.reason] || 'The poll has ended')
+      : q.my_turn ? (q.phase === 'cycle' ? 'Pick again, pass it on, or end for tonight' : 'You pick what’s next') : several ? 'Which would you watch?' : title;
+    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
+    p.overview.hidden = true;
+    p.says.textContent = this.#says || (several ? 'Tap every one you’d watch.' : '');
+    p.credit.hidden = !m?.services;
+
+    // everyone's answers, but not what they ticked
+    const said = {in: 'in', no: 'not this one', out: 'out tonight', answered: 'answered', waiting: 'waiting'};
+    p.chips.hidden = !voting;
+    p.chips.replaceChildren(...(voting ? q.people : []).map(x => el('span', {className: x.answer === 'in' ? 'in' : x.answer === 'waiting' ? 'waiting' : '', textContent: `${x.name} · ${said[x.answer]}`})));
+
+    // options to tick
+    p.choices.hidden = !several;
+    const ids = several ? q.id + q.options.map(o => o.id).join() : '';
+    if (p.choices.dataset.ids !== ids) {
+      p.choices.dataset.ids = ids;
+      p.choices.replaceChildren(...(several ? q.options : []).map(o => {
+        const picture = o.poster ? el('img', {src: o.poster, alt: ''}) : el('div', {className: 'blank'});
+        return el('button', {type: 'button', className: 'choice', value: o.id, onclick: () => { this.#picks.has(o.id) ? this.#picks.delete(o.id) : this.#picks.add(o.id); this.#draw(); }},
+          picture, el('span', {}, o.title, el('br'), el('small', {textContent: [o.year, o.minutes && time(o.minutes)].filter(Boolean).join(', ')})));
+      }));
+    }
+    for (const b of p.choices.children) { b.disabled = this.#busy; b.ariaPressed = String(this.#picks.has(b.value)); }
+
+    if (m) this.#trailer(m, q.person);
+    const trailer = m && this.#trailers.get(`${q.person} ${m.id}`), link = safe(m?.link), extra = trailer ? [{text: 'Trailer', href: trailer}] : [];
+    const out = !q.mine && {text: 'I’m out tonight', run: () => this.#pollAct(q, 'answer', {answer: 'out'})};
+    const picks = this.#picks.size ? `Send my ${this.#picks.size === 1 ? 'pick' : `${this.#picks.size} picks`}` : 'None of these for me';
+    const buttons = q.state === 'agreed' ? [link && !unowned(m) && {text: m.services ? 'Where to stream it' : 'Open it', href: link}, ...extra, {text: 'Clear', run: () => this.#pollAct(q, 'end')}]
+      : q.state === 'ended' ? [{text: 'OK', main: true, run: () => this.#pollAct(q, 'end')}]
+      : q.my_turn && q.phase === 'cycle' ? [{text: 'Pick again', main: true, run: () => this.#pollAct(q, 'again')}, pass, {text: 'End for tonight', run: () => this.#pollAct(q, 'stop')}]
+      : q.my_turn ? [{text: 'Pick one for me', main: true, run: () => this.#pollAct(q, 'surprise')}, pass]
+      : several ? [{text: picks, main: true, run: () => this.#pollAct(q, 'answer', {picks: [...this.#picks]})}, out]
+      : toAnswer ? [{text: 'I’m in', main: true, run: () => this.#pollAct(q, 'answer', {answer: 'in'})}, {text: 'Not this one', run: () => this.#pollAct(q, 'answer', {answer: 'no'})}, out, ...extra]
+      : q.mine ? [{text: 'Go with what we have', main: true, run: () => this.#pollAct(q, 'now')}, {text: 'Cancel poll', run: () => this.#pollAct(q, 'cancel')}] : [];
+    this.#buttons(buttons.filter(Boolean));
+  }
+
   #build(){
     const p = this.#parts = {
+      chips: el('div', {className: 'chips', hidden: true}),
       art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}), turn: el('div', {className: 'turn'}),
       quietIcon: el('ha-icon'), quietText: el('p'),
       space: el('div', {className: 'space'}), ask: el('p', {className: 'ask'}), title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}),
@@ -411,7 +503,7 @@ class OffTheShelfVote extends HTMLElement {
     };
     p.art.onerror = () => { p.art.hidden = true; };
     p.quiet = el('div', {className: 'quiet'}, p.quietIcon, p.quietText);
-    p.inside = el('div', {className: 'inside'}, p.space, p.ask, p.title, p.facts, p.overview, p.choices, p.says, p.buttons, p.credit);
+    p.inside = el('div', {className: 'inside'}, p.space, p.ask, p.title, p.chips, p.facts, p.overview, p.choices, p.says, p.buttons, p.credit);
     p.card = el('ha-card', {}, p.art, p.shade, p.turn, p.quiet, p.inside);
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE + VOTE_STYLE}), p.card);
   }
@@ -442,6 +534,8 @@ class OffTheShelfVote extends HTMLElement {
     const p = this.#parts, v = this.#vote;
     if (this.#trouble) return this.#quiet('mdi:alert-circle-outline', this.#trouble);
     if (!this.#votes) return this.#quiet('mdi:thumbs-up-down', 'Looking for votes…');
+    if (this.#poll) return this.#drawPoll({...this.#poll});
+    p.chips.hidden = true;
     if (!v) return this.#quiet('mdi:thumbs-up-down', 'No votes going on.');
     if (v.state === 'theirs') {
       const what = v.titles.length > 1 ? ` to choose from ${and(v.titles)}` : v.movie ? ` to vote on ${v.movie.title}` : ' to vote';

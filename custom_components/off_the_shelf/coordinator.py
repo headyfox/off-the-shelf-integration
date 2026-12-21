@@ -1,6 +1,6 @@
 """Keeps Home Assistant up to date with Off the Shelf."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -57,6 +57,7 @@ class OffTheShelfData:
 
     status: dict[str, Any]
     votes: list[Vote]
+    polls: list[dict[str, Any]] = field(default_factory=list)      # group polls, with Off the Shelf's beta
 
     @property
     def vote(self) -> Vote | None:
@@ -82,7 +83,7 @@ class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
     async def _async_update_data(self) -> OffTheShelfData:
         try:
             status = await self.api.status()
-            answers = await self.api.votes()
+            answers, polls = await self.api.votes_and_polls()
         except KeyRefused as err:
             raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="key_refused") from err
         except OffTheShelfError as err:
@@ -96,4 +97,4 @@ class OffTheShelfCoordinator(DataUpdateCoordinator[OffTheShelfData]):
         else:
             votes = [_seen_by_one(vote, status["me"]["name"]) for vote in answers]
         votes.sort(key=lambda vote: VOTE_STATES.index(vote.state) if vote.state else len(VOTE_STATES))
-        return OffTheShelfData(status, votes)
+        return OffTheShelfData(status, votes, polls)

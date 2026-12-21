@@ -53,6 +53,7 @@ class VoteEvents(CoordinatorEntity[OffTheShelfCoordinator], EventEntity):
         self._attr_unique_id = f"{coordinator.config_entry.unique_id}_votes"
         self._attr_device_info = device_for(coordinator)
         self._before = {vote.id: vote for vote in coordinator.data.votes}
+        self._polls_before = {poll["id"]: poll for poll in coordinator.data.polls}
 
     def _fire(self, event_type: str, about: dict[str, Any]) -> None:
         self._trigger_event(event_type, about)
@@ -78,5 +79,38 @@ class VoteEvents(CoordinatorEntity[OffTheShelfCoordinator], EventEntity):
             if vote_id not in now and was.state == "agreed":
                 self._fire("cleared", _about(was))
                 fired = True
+        fired = self._polls() or fired
         if not fired:
             super()._handle_coordinator_update()
+
+    def _polls(self) -> bool:
+        """The same events for group polls. turn is whoever picks next after a tie."""
+        now = {poll["id"]: poll for poll in self.coordinator.data.polls}
+        before, self._polls_before = self._polls_before, now
+        fired = False
+        for poll_id, poll in now.items():
+            was = before.get(poll_id) or {}
+            about = _about_poll(poll)
+            if poll["state"] == "agreed" and was.get("state") != "agreed":
+                self._fire("agreed", about)
+            elif poll.get("chooser") and (poll.get("chooser") or {}).get("id") != (was.get("chooser") or {}).get("id"):
+                self._fire("turn", about | {"person": poll["chooser"]["name"]})
+            else:
+                continue
+            fired = True
+        for poll_id, was in before.items():
+            if poll_id not in now and was["state"] == "agreed":
+                self._fire("cleared", _about_poll(was))
+                fired = True
+        return fired
+
+
+def _about_poll(poll: dict[str, Any]) -> dict[str, Any]:
+    movie = poll.get("movie") or {}
+    options = poll.get("options") or []
+    return {
+        "people": [person["name"] for person in poll["people"] if person.get("answer") != "out"],
+        "movie": movie.get("title"),
+        "year": movie.get("year"),
+        "options": [option["title"] for option in options] if len(options) > 1 else [],
+    }

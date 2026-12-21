@@ -163,6 +163,40 @@ def _vote(hass: HomeAssistant, person: Person, vote: dict[str, Any]) -> dict[str
     }
 
 
+def _poll(hass: HomeAssistant, person: Person, poll: dict[str, Any]) -> dict[str, Any]:
+    """A group poll, as one person sees it."""
+    chooser = poll.get("chooser") or {}
+    return {
+        "id": poll["id"],
+        "state": poll["state"],
+        "phase": poll.get("phase"),
+        "reason": poll.get("reason"),
+        "by": poll["by"]["name"],
+        "mine": bool(poll.get("mine")),
+        "people": [{"name": p["name"], "answer": p["answer"], "me": p["id"] == person.id} for p in poll["people"]],
+        "movie": _shown(hass, person, poll["movie"]) if poll.get("movie") else None,
+        "options": [_shown(hass, person, movie) for movie in poll["options"]] if poll.get("options") else None,
+        "sent_by": poll.get("sentBy", {}).get("name"),
+        "answer": poll.get("answer"),
+        "picks": poll.get("picks") or [],
+        "need": poll.get("need"),
+        "ins": poll.get("ins"),
+        "chooser": chooser.get("name"),
+        "my_turn": chooser.get("id") == person.id,
+        "next": (poll.get("next") or {}).get("name"),
+        "deadline": poll.get("deadline"),
+    }
+
+
+def _poll_rank(person: Person, poll: dict[str, Any]) -> int:
+    """Which poll to show first: one this person has to answer or pick for, then tonight's movie, then the rest."""
+    if poll["state"] == "open" and poll.get("phase") == "voting" and poll.get("answer") == "waiting":
+        return 0
+    if (poll.get("chooser") or {}).get("id") == person.id:
+        return 1
+    return 2 if poll["state"] == "agreed" else 3
+
+
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/votes"})
 @websocket_api.async_response
 async def _votes(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -170,11 +204,16 @@ async def _votes(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     people = all_people(hass)
     me = next((person for person in people if person.is_user(connection.user)), None)
     found: dict[str, tuple[Person, dict[str, Any]]] = {}
+    polls: dict[str, tuple[Person, dict[str, Any]]] = {}
     for person in [me] if me else people:
         try:
-            votes = await person.coordinator.api.votes(as_id=person.as_id)
+            votes, their_polls = await person.coordinator.api.votes_and_polls(as_id=person.as_id)
         except OffTheShelfError:
             continue
+        for poll in their_polls:
+            before = polls.get(poll["id"])
+            if before is None or _poll_rank(person, poll) < _poll_rank(*before):
+                polls[poll["id"]] = (person, poll)
         for vote in votes:
             if vote.get("state") not in FIRST:
                 continue
@@ -186,6 +225,10 @@ async def _votes(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         msg["id"],
         {
             "votes": [{"person": person.id, "name": person.name} | _vote(hass, person, vote) for person, vote in shown],
+            "polls": [
+                {"person": person.id, "name": person.name} | _poll(hass, person, poll)
+                for person, poll in sorted(polls.values(), key=lambda pair: _poll_rank(*pair))
+            ],
             "connected": bool(people),
             "shared": me is None,
         },
@@ -294,9 +337,65 @@ async def _request(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> 
     return {"state": found.get("state"), "waiting": bool(found.get("waiting"))}
 
 
+POLL_ACTIONS = {
+    "now": ("now", {}),
+    "cancel": ("cancel", {}),
+    "end": ("end", {}),
+    "surprise": ("surprise", {}),
+    "again": ("decide", {"choice": "again"}),
+    "pass": ("decide", {"choice": "pass"}),
+    "stop": ("decide", {"choice": "end"}),
+}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/poll",
+        probatio.Required("person"): str,
+        probatio.Required("poll"): str,
+        probatio.Required("action"): probatio.In(["answer", *POLL_ACTIONS]),
+        probatio.Optional("answer"): probatio.In(["in", "no", "out"]),
+        probatio.Optional("picks"): [str],
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _poll_action(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Answer a group poll, take a turn, or end it."""
+    if msg["action"] == "answer":
+        path, body = "answer", {"answer": msg.get("answer"), "picks": msg.get("picks")}
+    else:
+        path, body = POLL_ACTIONS[msg["action"]]
+    await person.coordinator.api.poll(path, {"id": msg["poll"], **body}, as_id=person.as_id)
+    await person.coordinator.async_request_refresh()
+    return {}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/start_poll",
+        probatio.Required("person"): str,
+        probatio.Required("to"): [str],
+        probatio.Required("movie"): str,
+        probatio.Optional("minutes", default=30): probatio.In([15, 30, 60]),
+        probatio.Optional("specific", default=False): bool,
+        probatio.Optional("filters", default=dict): FILTERS,
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _start_poll(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Send a movie to everyone who's watching."""
+    body = {key: msg[key] for key in ("to", "movie", "minutes", "specific", "filters")}
+    await person.coordinator.api.poll("start", body, as_id=person.as_id)
+    await person.coordinator.async_request_refresh()
+    return {}
+
+
 @callback
 def add_commands(hass: HomeAssistant) -> None:
     """Let the cards ask."""
     commands = (_people, _options, _pick, _send, _votes, _answer, _end, _trailer, _search, _seerr, _request)
+    commands += (_poll_action, _start_poll)
     for command in commands:
         websocket_api.async_register_command(hass, command)

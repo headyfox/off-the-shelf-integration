@@ -53,6 +53,12 @@ On your own account it votes as you. On a shared one, it votes as whoever's turn
 
 To clear tonight's movie from an automation, use the **Clear tonight's movie** action. It does nothing if there isn't one.
 
+## Group polls (beta)
+
+With Off the Shelf's beta, three or more people can vote together. The vote card shows a poll when it needs your answer, with **I'm in**, **Not this one** and **I'm out tonight**, everyone's answers, and the time left. After a tie, it's where the next person picks. The picker card gets **Send to everyone**, which starts a poll that waits 30 minutes.
+
+To get this version, turn on **Pre-release** for Off the Shelf under **Settings > Devices & services > Marketplace**. The app needs `--beta` too: see its README.
+
 ## Automations
 
 **Votes** (such as `event.off_the_shelf_votes`) is an event entity that fires when a vote moves on:

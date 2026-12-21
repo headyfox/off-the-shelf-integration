@@ -144,3 +144,25 @@ test('searching and requesting', async () => {
   await card.getByRole('button', {name: /Waiting for approval|Requested/}).waitFor();
   await page.screenshot({path: 'search.png'});
 });
+
+test('group polls', async () => {
+  const {page} = await open(tablet, {width: 820, height: 900});
+  const call = await socket(sam.access_token);
+  await call('lovelace/config/save', {url_path: 'movie-night', config: {views: [{title: 'Movies', type: 'sections', max_columns: 1, sections: [{type: 'grid', cards: [{type: 'custom:off-the-shelf-vote'}]}]}]}});
+  call.close();
+  const {session: kim} = await shelf('login', '', {user: 'kim', password: 'correct'});
+  await shelf('me', kim, {share: true, name: 'Kim'});
+  const status = await shelf('status', samShelf), ids = status.people.filter(p => p.id !== status.me.id).map(p => p.id);
+  const {movie} = await shelf('pick', samShelf, {filters: {where: ['library']}});
+  const started = await shelf('polls/start', samShelf, {to: ids, movie: movie.id, minutes: 15, filters: {}});
+  assert.equal(started.polls?.[0]?.state, 'open', JSON.stringify(started).slice(0, 300));
+  await page.reload();
+  const vote = page.locator('off-the-shelf-vote');
+  await vote.getByText(/Poll from Sam/).waitFor({timeout: 45000});
+  assert.equal(await vote.locator('h2').innerText(), movie.title);
+  await page.screenshot({path: 'poll.png'});
+  await vote.getByRole('button', {name: 'I’m in'}).click();
+  await vote.getByText('Tonight’s movie. Most of you said yes').waitFor();
+  await vote.getByRole('button', {name: 'Clear'}).click();
+  assert.deepEqual((await shelf('votes', kim)).polls, []);
+});

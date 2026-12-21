@@ -5,7 +5,7 @@ from pytest_homeassistant.common import async_capture_events
 from homeassistant.core import Event
 from homeassistant.setup import async_setup_component
 
-from .conftest import HOUSEHOLD, a_shared_vote
+from .conftest import HOUSEHOLD, URL, a_shared_vote
 
 ENTITY = "event.off_the_shelf_votes"
 
@@ -87,3 +87,35 @@ async def test_blueprints(hass, entry, answers, config_folder):
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert len(agreed) == 1
+
+
+async def test_polls(hass, entry, answers):
+    """Agreed, cleared, and whose turn it is to pick after a tie."""
+    answers(status=HOUSEHOLD)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    seen = []
+    hass.bus.async_listen("state_changed", lambda e: e.data["entity_id"] == ENTITY and seen.append(e.data["new_state"].attributes))
+    people = [{"id": "a", "name": "Sam", "answer": "in"}, {"id": "b", "name": "Alex", "answer": "no"}, {"id": "c", "name": "Kim", "answer": "out"}]
+    movie = {"id": "m1", "title": "The Paper Jury", "year": 1994}
+
+    async def now(polls):
+        mock = answers(status=HOUSEHOLD)
+        mock.clear_requests()
+        mock.get(f"{URL}/api/status", json=HOUSEHOLD)
+        mock.get(f"{URL}/api/votes", json={"votes": [], "polls": polls})
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    tie = {"id": "p1", "state": "open", "phase": "choosing", "people": people, "movie": movie, "chooser": {"id": "b", "name": "Alex"}}
+    await now([tie])
+    await now([tie])
+    await now([tie | {"chooser": {"id": "a", "name": "Sam"}}])
+    await now([tie | {"state": "agreed", "phase": None, "chooser": None}])
+    await now([])
+    assert [(a["event_type"], a.get("person"), a["people"]) for a in seen] == [
+        ("turn", "Alex", ["Sam", "Alex"]),
+        ("turn", "Sam", ["Sam", "Alex"]),
+        ("agreed", None, ["Sam", "Alex"]),
+        ("cleared", None, ["Sam", "Alex"]),
+    ]

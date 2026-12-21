@@ -89,6 +89,15 @@ class OffTheShelf:
         """Votes in progress: everyone's with a key for everyone, unless as_id says whose."""
         return (await self._ask("votes", None, as_id))["votes"]
 
+    async def votes_and_polls(self, *, as_id: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Votes and group polls. Polls need Off the Shelf 0.6.0-beta.1 or newer; older ones have none."""
+        found = await self._ask("votes", None, as_id, polls="1")
+        return found["votes"], found.get("polls") or []
+
+    async def poll(self, action: str, body: dict[str, Any], *, as_id: str | None = None) -> list[dict[str, Any]]:
+        """Do something with a group poll: start, answer, next, surprise, decide, now, cancel or end."""
+        return (await self._ask(f"polls/{action}", body, as_id)).get("polls") or []
+
     async def answer(self, vote: str, movie: str | None, *, yes: bool, as_id: str | None = None) -> None:
         """Say yes or no. With options, yes needs the one chosen."""
         await self._ask("votes/answer", {"id": vote, "movie": movie, "yes": yes}, as_id)
