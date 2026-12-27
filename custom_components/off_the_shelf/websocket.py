@@ -12,7 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.core import HomeAssistant, callback
 
-from .api import OffTheShelfError
+from .api import OffTheShelfError, which
 from .const import DOMAIN
 from .people import Person, all_people
 
@@ -22,6 +22,8 @@ KEPT = (
     *("services", "link", "tmdb", "trailers", "also"),
 )
 YOUTUBE = re.compile(r"^[\w-]{11}$")
+# One movie, or up to three to choose from
+MOVIES = probatio.All([str], probatio.Length(min=1, max=3))
 # Which vote to show first: one waiting for an answer, then tonight's movie
 FIRST = ("yours", "agreed", "none", "theirs")
 FILTERS = probatio.Schema(
@@ -29,10 +31,19 @@ FILTERS = probatio.Schema(
         probatio.Optional("genre"): str,
         probatio.Optional("length"): int,
         probatio.Optional("decade"): int,
+        probatio.Optional("language"): str,
         probatio.Optional("unwatched"): bool,
         probatio.Optional("where"): [str],
     }
 )
+
+
+def _chosen(msg: dict[str, Any]) -> list[str]:
+    """What's being sent: one movie, or a few to choose from."""
+    if movies := msg.get("movies") or ([msg["movie"]] if "movie" in msg else []):
+        return movies
+    raise OffTheShelfError("Choose a movie to send.")
+
 
 type Answer = Callable[[HomeAssistant, Person, dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -104,9 +115,9 @@ def _people(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
 @websocket_api.async_response
 @_as_person
 async def _options(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
-    """The genres and decades to choose from."""
+    """The genres, decades and languages to choose from. Apps before 0.6.0 don't have languages."""
     found = await person.coordinator.api.options(together=msg["together"], as_id=person.as_id)
-    return {"genres": found["genres"], "decades": found["decades"]}
+    return {"genres": found["genres"], "decades": found["decades"], "languages": found.get("languages") or []}
 
 
 @websocket_api.websocket_command(
@@ -115,16 +126,26 @@ async def _options(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> 
         probatio.Required("person"): str,
         probatio.Optional("together", default=False): bool,
         probatio.Optional("filters", default=dict): FILTERS,
+        probatio.Optional("count", default=1): probatio.In([1, 3]),
+        probatio.Optional("not", default=list): probatio.All(
+            [{probatio.Required("id"): str, probatio.Optional("tmdb"): probatio.Any(str, None)}], probatio.Length(max=3)
+        ),
     }
 )
 @websocket_api.async_response
 @_as_person
 async def _pick(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
-    """A random movie."""
-    found = await person.coordinator.api.pick(msg["filters"], together=msg["together"], as_id=person.as_id)
-    movie = found.get("movie")
+    """A random movie, or three. not: the ones on screen, when one of them is being swapped.
+
+    Apps before 0.5.3 only pick one, so movies is None.
+    """
+    found = await person.coordinator.api.pick(
+        msg["filters"], together=msg["together"], count=msg["count"], leave_out=msg["not"], as_id=person.as_id
+    )
+    movie, movies = found.get("movie"), found.get("movies")
     return {
         "movie": _shown(hass, person, movie) if movie else None,
+        "movies": [_shown(hass, person, one) for one in movies] if movies is not None else None,
         "problem": found.get("problem") or "",
         "trouble": found.get("trouble") or "",
     }
@@ -135,7 +156,8 @@ async def _pick(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dic
         probatio.Required("type"): f"{DOMAIN}/send",
         probatio.Required("person"): str,
         probatio.Required("to"): str,
-        probatio.Required("movie"): str,
+        probatio.Optional("movie"): str,
+        probatio.Optional("movies"): MOVIES,
         probatio.Optional("filters", default=dict): FILTERS,
         probatio.Optional("specific", default=False): bool,
     }
@@ -145,7 +167,7 @@ async def _pick(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dic
 async def _send(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
     """Start a vote."""
     api = person.coordinator.api
-    await api.send(msg["to"], msg["movie"], msg["filters"], specific=msg["specific"], as_id=person.as_id)
+    await api.send(msg["to"], _chosen(msg), msg["filters"], specific=msg["specific"], as_id=person.as_id)
     await person.coordinator.async_request_refresh()
     return {}
 
@@ -301,6 +323,24 @@ async def _search(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> d
     }
 
 
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/credits",
+        probatio.Required("person"): str,
+        probatio.Required("movie"): probatio.All(str, probatio.Length(max=40)),
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _credits(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """Who made it and who's in it. Nothing to say if that can't be found."""
+    try:
+        found = await person.coordinator.api.credits(msg["movie"], as_id=person.as_id)
+    except OffTheShelfError:
+        found = {}
+    return {"directors": found.get("directors") or [], "cast": [one["name"] for one in found.get("cast") or []]}
+
+
 TMDB_ID = probatio.All(str, probatio.Match(r"^\d{1,9}$"))
 
 
@@ -376,7 +416,8 @@ async def _poll_action(hass: HomeAssistant, person: Person, msg: dict[str, Any])
         probatio.Required("type"): f"{DOMAIN}/start_poll",
         probatio.Required("person"): str,
         probatio.Required("to"): [str],
-        probatio.Required("movie"): str,
+        probatio.Optional("movie"): str,
+        probatio.Optional("movies"): MOVIES,
         probatio.Optional("minutes", default=30): probatio.In([15, 30, 60]),
         probatio.Optional("specific", default=False): bool,
         probatio.Optional("filters", default=dict): FILTERS,
@@ -385,8 +426,8 @@ async def _poll_action(hass: HomeAssistant, person: Person, msg: dict[str, Any])
 @websocket_api.async_response
 @_as_person
 async def _start_poll(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
-    """Send a movie to everyone who's watching."""
-    body = {key: msg[key] for key in ("to", "movie", "minutes", "specific", "filters")}
+    """Send a movie, or a few to choose from, to everyone who's watching."""
+    body = {key: msg[key] for key in ("to", "minutes", "specific", "filters")} | which(_chosen(msg))
     await person.coordinator.api.poll("start", body, as_id=person.as_id)
     await person.coordinator.async_request_refresh()
     return {}
@@ -396,6 +437,6 @@ async def _start_poll(hass: HomeAssistant, person: Person, msg: dict[str, Any]) 
 def add_commands(hass: HomeAssistant) -> None:
     """Let the cards ask."""
     commands = (_people, _options, _pick, _send, _votes, _answer, _end, _trailer, _search, _seerr, _request)
-    commands += (_poll_action, _start_poll)
+    commands += (_poll_action, _start_poll, _credits)
     for command in commands:
         websocket_api.async_register_command(hass, command)

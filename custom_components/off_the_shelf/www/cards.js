@@ -12,7 +12,7 @@ const el = (tag, props = {}, ...children) => { const e = Object.assign(document.
 const and = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list.join('');
 const time = minutes => minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${minutes}m`;
 const safe = link => /^https?:\/\//i.test(link || '') ? link : '';
-const TOGETHER = 'together';
+const TOGETHER = 'together', all = to => to === 'everyone';
 // A movie nobody can watch yet. The app's own Seerr connection decides whether it can be asked for.
 const unowned = m => !!m?.tmdb && Array.isArray(m.services) && !m.services.length;
 const requestText = r => r.state === 'asking' ? 'Requesting…' : r.state === 'available' ? 'Already in Seerr' : r.state === 'requested' ? (r.waiting ? 'Waiting for approval' : 'Requested') : 'Request';
@@ -32,6 +32,7 @@ const STYLE = `
   p{margin:0;line-height:1.45;max-width:64ch}
   .facts{font-weight:600}
   .overview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+  .overview.all{-webkit-line-clamp:none}
   .row{display:flex;flex-wrap:wrap;gap:8px}
   button,a.button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;border:2px solid currentColor;border-radius:8px;background:none;color:var(--primary-text-color);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
   button.main{border-color:var(--primary-color);background:var(--primary-color);color:var(--text-primary-color,#fff)}
@@ -48,7 +49,7 @@ const STYLE = `
   .movie option{background:#14161b;color:#fff}
   .says:empty{display:none}
   .credit{font-size:12px;opacity:.75}
-  .busy .art,.busy h2,.busy .facts,.busy .overview{opacity:.45}
+  .busy .three,.busy .art,.busy h2,.busy .facts,.busy .overview{opacity:.45}
   .search{display:flex;flex-direction:column;gap:10px;width:100%}
   .search .row{flex-wrap:nowrap}
   .search input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;padding:0 12px;border:2px solid currentColor;border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color);font:inherit}
@@ -60,6 +61,21 @@ const STYLE = `
   .results img,.results .blank{flex:none;width:36px;height:54px;object-fit:cover;border-radius:4px;background:var(--secondary-background-color)}
   .results strong{display:block;font-weight:600}
   .results small{opacity:.75}
+  .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:100%;margin:0;padding:0;list-style:none}
+  .three li{display:flex;flex-direction:column;gap:8px;min-width:0}
+  .three .open{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;flex:1;min-height:0;padding:0;border:0;color:inherit;text-align:left;line-height:1.3}
+  .three img,.three .blank{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--secondary-background-color)}
+  .three .open:hover img{filter:brightness(1.12)}
+  .three strong{display:block;overflow-wrap:anywhere}
+  .three small{display:block;margin-top:2px;font-size:14px;font-weight:400;opacity:.8}
+  .three .swap{align-self:flex-start;min-height:40px;padding:0 12px;border-width:1px}
+  @container(max-width:460px){
+    .three{grid-template-columns:minmax(0,1fr);gap:12px}
+    .three li{flex-direction:row;align-items:center}
+    .three .open{flex-direction:row;align-items:center;gap:12px}
+    .three img,.three .blank{flex:none;width:72px}
+    .three .swap{align-self:center}
+  }
   @media(prefers-reduced-motion:no-preference){.art,h2,.facts,.overview{transition:opacity .2s}}
 `;
 
@@ -92,7 +108,10 @@ class OffTheShelfPicker extends HTMLElement {
       art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}),
       who: el('div', {className: 'who', role: 'group', ariaLabel: 'Who’s picking'}), space: el('div', {className: 'space'}),
       title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}), overview: el('p', {className: 'overview'}),
+      credits: el('p', {hidden: true}), three: el('ul', {className: 'three', hidden: true}),
       says: el('p', {className: 'says', role: 'status'}),
+      back: el('button', {type: 'button', textContent: 'All three', hidden: true, onclick: () => this.#back()}),
+      swap: el('button', {type: 'button', textContent: 'Swap this one', hidden: true, onclick: () => this.#swap(this.#state.movie)}),
       pick: el('button', {type: 'button', className: 'main', onclick: () => this.#pick()}),
       open: el('a', {className: 'button', target: '_blank', rel: 'noopener noreferrer'}), send: el('span', {className: 'row'}),
       trailer: el('a', {className: 'button', target: '_blank', rel: 'noopener noreferrer', textContent: 'Trailer', hidden: true}),
@@ -102,16 +121,18 @@ class OffTheShelfPicker extends HTMLElement {
       results: el('ul', {className: 'results'}), found: el('p', {className: 'says', role: 'status'}),
       filters: el('p', {className: 'filters'}), credit: el('p', {className: 'credit', textContent: 'Streaming availability from JustWatch, details from TMDB.'}),
     };
+    p.howMany = el('select', {ariaLabel: 'How many at a time', onchange: e => this.#setThree(e.target.value === '3')});
+    p.language = this.#select('Original language', 'language'); p.in = el('span', {}, ', in ', p.language);
     p.genre = this.#select('Genre', 'genre'); p.length = this.#select('Length', 'length', Number); p.decade = this.#select('Decade', 'decade', Number);
     p.where = this.#select('Where to look', 'where'); p.unwatched = this.#select('Watched or not', 'unwatched', Boolean);
     p.on = el('span', {}, ', ', p.where);
-    p.filters.append('Show me ', p.genre, ', ', p.length, ', from ', p.decade, p.on, ', that ', p.unwatched, '.');
+    p.filters.append('Show me ', p.howMany, ', ', p.genre, ', ', p.length, ', from ', p.decade, p.in, p.on, ', that ', p.unwatched, '.');
     p.art.onerror = () => { p.art.hidden = true; };
     p.search = el('div', {className: 'search', hidden: true}, el('div', {className: 'row'}, p.query, el('button', {type: 'button', textContent: 'Close', onclick: () => this.#closeSearch()})), p.found, p.results);
     p.query.oninput = () => { clearTimeout(this.#typing); this.#typing = setTimeout(() => this.#search(), 400); };
     p.query.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(this.#typing); this.#search(); } if (e.key === 'Escape') this.#closeSearch(); };
-    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.overview, p.says,
-      el('div', {className: 'row'}, p.pick, p.find, p.open, p.trailer, p.request, p.send), p.search, p.filters, p.credit));
+    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.overview, p.credits, p.three, p.says,
+      el('div', {className: 'row'}, p.pick, p.back, p.swap, p.find, p.open, p.trailer, p.request, p.send), p.search, p.filters, p.credit));
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE}), p.card);
   }
   #select(label, name, as = String){
@@ -119,16 +140,25 @@ class OffTheShelfPicker extends HTMLElement {
       const {filters} = this.#state;
       if (e.target.value) filters[name] = as(e.target.value); else delete filters[name];
       this.#save();
-      if (this.#state.movie || this.#state.problem) this.#pick();
+      if (this.#state.movie || this.#state.trio || this.#state.problem) this.#pick();
     }});
+  }
+  // Three at a time, which is remembered with the filters
+  get #three(){ return this.#state.three && this.#config.filters !== false; }
+  #setThree(three){
+    const s = this.#state, again = s.movie || s.trio || s.problem;
+    this.#run++;
+    Object.assign(s, {three, movie: null, trio: null, problem: '', says: '', sent: [], busy: false});
+    this.#save();
+    if (again) this.#pick(); else this.#draw();
   }
 
   async #start(){
     const asked = ++this.#asked;
     this.#tried = Date.now();
     if (!this.#state) {
-      const before = shown.get(this.#key), {who = '', filters = {}} = saved.get()[this.#key] || {};
-      this.#state = before || {who, filters, movie: null, problem: '', says: '', sent: [], busy: false};
+      const before = shown.get(this.#key), {who = '', filters = {}, three = false} = saved.get()[this.#key] || {};
+      this.#state = before || {who, filters, three, movie: null, trio: null, problem: '', says: '', sent: [], busy: false};
       shown.set(this.#key, this.#state);
     }
     try {
@@ -150,12 +180,12 @@ class OffTheShelfPicker extends HTMLElement {
   }
   get #together(){ return this.#state.who === TOGETHER; }
   get #person(){ return this.#together ? this.#people.find(p => p.id === this.#me) || this.#people.find(p => p.others.length) : this.#people.find(p => p.id === this.#state.who); }
-  #save(){ const {who, filters} = this.#state; saved.set({...saved.get(), [this.#key]: {who, filters}}); }
+  #save(){ const {who, filters, three} = this.#state; saved.set({...saved.get(), [this.#key]: {who, filters, three}}); }
 
   #choose(id){
     if (id === this.#state.who) return;
     this.#run++;                                  // whatever was being looked for is for someone else
-    Object.assign(this.#state, {who: id, movie: null, problem: '', says: '', sent: [], busy: false});
+    Object.assign(this.#state, {who: id, movie: null, trio: null, problem: '', says: '', sent: [], busy: false});
     this.#save(); this.#draw(); this.#loadOptions();
   }
   async #loadOptions(){
@@ -174,27 +204,54 @@ class OffTheShelfPicker extends HTMLElement {
   }
 
   async #pick(){
-    const person = this.#person, state = this.#state, run = ++this.#run;
+    const person = this.#person, state = this.#state, run = ++this.#run, three = this.#three;
     if (!person) return;
     Object.assign(state, {busy: true, says: ''}); this.#draw();
     let found;
     try {
-      const {movie, problem, trouble} = await this.#ask('pick', {person: person.id, together: this.#together, filters: this.#filters});
-      found = {movie, problem: movie ? '' : problem || trouble || 'Nothing matches. Loosen a filter.', says: movie ? trouble : '', sent: []};
+      const {movie, movies, problem, trouble} = await this.#ask('pick', {person: person.id, together: this.#together, filters: this.#filters, ...(three && {count: 3})});
+      const trio = three && movies?.length ? movies : null, old = three && movie && !movies ? 'Three at a time needs Off the Shelf 0.5.3 or newer.' : '';
+      found = {movie: trio ? null : movie, trio, problem: movie ? '' : problem || trouble || 'Nothing matches. Loosen a filter.', says: movie ? trouble || old : '', sent: []};
     } catch (err) { found = {says: err?.message || 'Couldn’t reach Home Assistant. Try again.'}; }
     if (run !== this.#run) return;
     Object.assign(state, found, {busy: false});
     this.#draw();
   }
+  // Replaces one of the three and keeps the others.
+  async #swap(m){
+    const person = this.#person, state = this.#state, run = ++this.#run, place = state.trio.indexOf(m), looking = !!state.movie;
+    Object.assign(state, {busy: true, says: ''}); this.#draw();
+    let says = '', movie = null;
+    try {
+      const found = await this.#ask('pick', {person: person.id, together: this.#together, filters: this.#filters, not: state.trio.map(({id, tmdb}) => ({id, tmdb: tmdb || null}))});
+      movie = found.movie; says = movie ? found.trouble : found.problem || found.trouble || 'Nothing else matches. Loosen a filter.';
+    } catch (err) { says = err?.message || 'Couldn’t reach Home Assistant. Try again.'; }
+    if (run !== this.#run) return;
+    if (movie) { state.trio = state.trio.with(place, movie); if (looking) state.movie = movie; }
+    Object.assign(state, {busy: false, says}); this.#draw();
+    if (looking) this.#parts.title.focus(); else this.#parts.three.children[place]?.querySelector('.swap').focus();
+  }
+  // A closer look at one of the three, and back
+  #look(m){ this.#run++; Object.assign(this.#state, {movie: m, says: '', busy: false}); this.#draw(); this.#parts.title.focus(); }
+  #back(){
+    const place = this.#state.trio.indexOf(this.#state.movie);
+    this.#run++; Object.assign(this.#state, {movie: null, says: '', busy: false}); this.#draw();
+    (this.#parts.three.children[place]?.querySelector('.open') || this.#parts.title).focus();
+  }
+  // What the send buttons send: the movie on screen, or all three to choose from
+  get #sending(){ const {movie, trio} = this.#state; return movie ? [movie] : trio || []; }
+  #sentKey(to){ return [to, ...this.#sending.map(m => m.id)].join(' '); }
+
   // to: one person, or everyone, which starts a group poll (beta) that waits 30 minutes for answers
   async #send(to){
-    const {movie} = this.#state, state = this.#state, person = this.#person, run = this.#run, all = to === 'everyone';
+    const movies = this.#sending, several = movies.length > 1, state = this.#state, key = this.#sentKey(all(to) ? to : to.id), person = this.#person, run = this.#run;
+    const what = {...(several ? {movies: movies.map(m => m.id)} : {movie: movies[0].id}), filters: this.#filters, specific: several || !!movies[0].searched};
     Object.assign(state, {busy: true, says: ''}); this.#draw();
     let result;
     try {
-      if (all) await this.#ask('start_poll', {person: person.id, to: person.others.map(o => o.id), movie: movie.id, minutes: 30, filters: this.#filters, specific: !!movie.searched});
-      else await this.#ask('send', {person: person.id, to: to.id, movie: movie.id, filters: this.#filters, specific: !!movie.searched});
-      result = {sent: [all ? 'everyone' : to.id], says: all ? 'Sent to everyone. They have 30 minutes to answer.' : `Sent to ${to.name}.`};
+      if (all(to)) await this.#ask('start_poll', {person: person.id, to: person.others.map(o => o.id), minutes: 30, ...what});
+      else await this.#ask('send', {person: person.id, to: to.id, ...what});
+      result = {sent: [...state.sent, key], says: all(to) ? 'Sent to everyone. They have 30 minutes to answer.' : `Sent to ${to.name}.`};
     }
     catch (err) { result = {says: err?.message || 'Couldn’t send it. Try again.'}; }
     if (run !== this.#run) return;
@@ -230,8 +287,13 @@ class OffTheShelfPicker extends HTMLElement {
   // The trailer, and whether the movie can be asked for. Looked up once for each movie on screen.
   async #extra(m){
     const person = this.#person, n = ++this.#extras, p = this.#parts;
-    p.trailer.hidden = p.request.hidden = true; this.#requestFor = null;
+    p.trailer.hidden = p.request.hidden = p.credits.hidden = true; this.#requestFor = null;
     if (!m || !person) return;
+    if (this.#state.trio?.includes(m)) this.#ask('credits', {person: person.id, movie: m.id}).then(({directors, cast}) => {
+      if (n !== this.#extras) return;
+      p.credits.textContent = [directors.length && `Directed by ${and(directors)}.`, cast.length && `With ${and(cast)}.`].filter(Boolean).join(' ');
+      p.credits.hidden = !p.credits.textContent;
+    }).catch(() => {});
     if (m.trailers?.length || m.tmdb) this.#ask('trailer', {person: person.id, trailers: m.trailers || [], tmdb: m.tmdb || null})
       .then(({url}) => { if (n === this.#extras && safe(url)) { p.trailer.href = url; p.trailer.hidden = false; } }).catch(() => {});
     const selected = this.#filters.where?.[0], onSelected = m.services?.length && (!selected || m.services.some(name => person.services.some(s => s.id === selected && s.name === name)));
@@ -255,6 +317,16 @@ class OffTheShelfPicker extends HTMLElement {
     const place = unowned(m) ? 'not in your library' : m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in your library';
     return [m.year, m.minutes && time(m.minutes), m.rating, place, m.watched && (watching > 1 && seen.length ? `watched by ${and(seen)}` : 'watched before')].filter(Boolean).join(', ');
   }
+  // One of the three: tap it for a closer look, or swap it
+  #oneOf(m){
+    const picture = m.poster ? el('img', {src: m.poster.replace('/w780/', '/w500/'), alt: ''}) : el('div', {className: 'blank'});
+    if (m.poster) picture.onerror = () => picture.replaceWith(el('div', {className: 'blank'}));
+    const place = m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : this.#person?.services.length ? 'in the library' : '';
+    return el('li', {},
+      el('button', {type: 'button', className: 'open', onclick: () => this.#look(m)}, picture,
+        el('span', {}, el('strong', {textContent: m.title}), el('small', {textContent: [m.year, m.minutes && time(m.minutes), place, m.watched && 'watched before'].filter(Boolean).join(', ')}))),
+      el('button', {type: 'button', className: 'swap', textContent: 'Swap', ariaLabel: `Swap ${m.title} for another movie`, onclick: () => this.#swap(m)}));
+  }
   #fill(select, choices, value){
     const now = JSON.stringify(choices);
     if (select.dataset.choices !== now) { select.dataset.choices = now; select.replaceChildren(...choices.map(([v, text]) => el('option', {value: v, textContent: text}))); }
@@ -265,7 +337,7 @@ class OffTheShelfPicker extends HTMLElement {
     if (!this.#parts) this.#build();
     const p = this.#parts, s = this.#state;
     if (!s) { p.title.textContent = 'What should we watch?'; for (const x of ['facts', 'overview', 'pick', 'open', 'filters', 'credit']) p[x].hidden = true; return; }
-    const m = s.movie, person = this.#person, ready = !!person && !s.trouble, choices = this.#choices();
+    const m = s.movie, trio = !m && s.trio, looking = !!m && !!s.trio?.includes(m), person = this.#person, ready = !!person && !s.trouble, choices = this.#choices();
     p.card.classList.toggle('movie', !!m); p.card.classList.toggle('busy', s.busy);
 
     const art = m && (m.backdrop || m.poster) || '';
@@ -278,31 +350,40 @@ class OffTheShelfPicker extends HTMLElement {
     for (const b of p.who.children) b.ariaPressed = String(b.value === s.who);
     p.who.hidden = choices.length < 2; p.space.hidden = p.who.hidden && !m;
 
-    p.title.textContent = m ? m.title : s.problem ? 'Nothing to show' : 'What should we watch?';
+    p.title.textContent = m ? m.title : trio ? (trio.length > 1 ? 'Which one tonight?' : 'Only one matches') : s.problem ? 'Nothing to show' : 'What should we watch?';
     p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
     p.overview.textContent = m?.overview || ''; p.overview.hidden = !m?.overview || this.#config.overview === false;
+    p.overview.classList.toggle('all', looking);
+    p.three.hidden = !trio;
+    const ids = trio ? [person?.id, ...trio.map(x => x.id)].join() : '';
+    if (p.three.dataset.ids !== ids) { p.three.dataset.ids = ids; p.three.replaceChildren(...(trio || []).map(x => this.#oneOf(x))); }
+    for (const b of p.three.querySelectorAll('button')) b.disabled = s.busy || !ready;
     p.says.textContent = s.trouble || s.problem || s.says || '';
 
-    p.pick.hidden = p.find.hidden = !ready; p.pick.disabled = s.busy;
+    p.pick.hidden = p.find.hidden = !ready || looking; p.pick.disabled = p.back.disabled = p.swap.disabled = s.busy;
+    p.swap.hidden = !ready || !looking; p.back.hidden = !m || !s.trio; p.back.textContent = s.trio?.length === 3 ? 'All three' : 'Back';
     const key = m ? `${person?.id} ${m.id} ${this.#together}` : '';
     if (p.card.dataset.movie !== key) { p.card.dataset.movie = key; this.#extra(m); }
-    p.pick.textContent = s.busy && !m ? 'Looking…' : m ? 'Pick something else' : s.problem ? 'Try again' : 'Pick a movie';
+    p.pick.textContent = s.busy && !m && !trio ? 'Looking…' : trio ? 'Pick three more' : m ? 'Pick something else' : s.problem ? 'Try again' : this.#three ? 'Pick three movies' : 'Pick a movie';
     const link = safe(m?.link);
     p.open.hidden = !link; if (link) { p.open.href = link; p.open.textContent = unowned(m) ? 'See it on TMDB' : m.services ? 'Where to stream it' : 'Open it'; }
 
     // On a shared screen, "Together" doesn't say who's sending
-    const others = m && ready && (this.#me || !this.#together) ? person.others : [], list = JSON.stringify([others, person?.id]);
+    const others = (m || trio?.length > 1) && ready && (this.#me || !this.#together) ? person.others : [], list = JSON.stringify([others, person?.id]);
     if (p.send.dataset.list !== list) {
       p.send.dataset.list = list;
       const group = others.length > 1 ? [el('button', {type: 'button', value: 'everyone', onclick: () => this.#send('everyone')})] : [];
       p.send.replaceChildren(...others.map(o => el('button', {type: 'button', value: o.id, onclick: () => this.#send(o)})), ...group);
     }
-    [...p.send.children].forEach((b, i) => { const sent = s.sent.includes(b.value); b.disabled = s.busy || sent; b.textContent = sent ? 'Sent' : b.value === 'everyone' ? 'Send to everyone' : `Send to ${others[i].name}`; });
+    const them = trio ? (trio.length === 2 ? ' both' : ' all three') : '';
+    [...p.send.children].forEach((b, i) => { const sent = s.sent.includes(this.#sentKey(b.value)); b.disabled = s.busy || sent; b.textContent = sent ? 'Sent' : `Send${them} to ${all(b.value) ? 'everyone' : others[i].name}`; });
     p.send.hidden = !others.length;
 
     const o = this.#options, f = s.filters, services = person?.services || [];
-    p.filters.hidden = !ready || !o || this.#config.filters === false;
+    p.filters.hidden = !ready || !o || looking || this.#config.filters === false;
     if (o) {
+      this.#fill(p.howMany, [['', 'one movie'], ['3', 'three movies']], s.three ? '3' : '');
+      this.#fill(p.language, [['', 'any language'], ...(o.languages || []).map(l => [l.code, l.name])], f.language || ''); p.in.hidden = !o.languages?.length;
       this.#fill(p.genre, [['', 'any genre'], ...o.genres.map(g => [g, g])], f.genre || '');
       this.#fill(p.length, [['', 'any length'], ['90', 'under 1h 30m'], ['120', 'under 2 hours'], ['150', 'under 2h 30m']], String(f.length || ''));
       this.#fill(p.decade, [['', 'any decade'], ...o.decades.map(d => [String(d), `the ${d}s`])], String(f.decade || ''));
@@ -310,7 +391,7 @@ class OffTheShelfPicker extends HTMLElement {
       this.#fill(p.unwatched, [['', this.#together || !this.#me ? 'we may have seen' : 'I may have seen'], ['1', this.#together || !this.#me ? 'we haven’t seen' : 'I haven’t seen']], f.unwatched ? '1' : '');
       p.on.hidden = !services.length;
     }
-    p.credit.hidden = !m?.services;
+    p.credit.hidden = !(m ? [m] : trio || []).some(x => x.services);
   }
 }
 

@@ -32,6 +32,10 @@ pick:
           max: 2030
           step: 10
           mode: box
+    language:
+      example: en
+      selector:
+        text:
     unwatched:
       selector:
         boolean:

@@ -169,6 +169,10 @@
           "name": "Decade",
           "description": "Only movies from this decade, such as 1990."
         },
+        "language": {
+          "name": "Language",
+          "description": "Only movies made in this language, as a two-letter code such as en. Needs Off the Shelf 0.6.0 or newer."
+        },
         "unwatched": {
           "name": "Not seen yet",
           "description": "Only movies that haven't been watched."

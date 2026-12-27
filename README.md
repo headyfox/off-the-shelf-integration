@@ -11,7 +11,7 @@ Pick a movie, search, send it to someone, and vote, from your dashboards. With t
 ## What you need
 
 - Home Assistant 2026.11 or newer
-- Off the Shelf 0.3.0 or newer. One key for the whole household needs 0.4.0, and Seerr requests need 0.5.1
+- Off the Shelf 0.3.0 or newer. One key for the whole household needs 0.4.0, Seerr requests need 0.5.1, and three movies at a time need 0.5.3
 
 ## Install
 
@@ -35,6 +35,10 @@ To install by hand instead, copy the `custom_components/off_the_shelf` folder in
 On a dashboard, choose **Edit > Add card**, and search for **Off the Shelf picker**. It comes with the integration, so there's nothing else to install. If it isn't in the list, reload the page. In the app, close it and open it again.
 
 It picks a movie, remembers your filters, and can send the movie to someone to vote on. **Search** finds a movie by name.
+
+To see three at a time, change **one movie** to **three movies** in the sentence. Tap one for a closer look, with the director and cast, swap the ones you don't fancy, or send all three to someone to choose from.
+
+You can also choose the language movies were made in, such as **English**. This part is in the beta, and needs Off the Shelf 0.6.0-beta.5 or newer with a TMDB key.
 
 With Seerr connected in Off the Shelf, a movie you don't have gets a **Request** button when picking for yourself. Picking together, it's on the vote card once you've both said yes. Requests go in under the person's own Seerr account.
 
@@ -103,6 +107,7 @@ They're checked every 30 seconds.
     person: Sam                     # with a key for everyone
     together: true
     genre: Comedy
+    language: en                    # Off the Shelf 0.6.0 or newer
     unwatched: true
   response_variable: picked
 - action: notify.send_message

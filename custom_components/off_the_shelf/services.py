@@ -22,6 +22,7 @@ PICK = probatio.Schema(
         probatio.Optional("genre"): cv.string,
         probatio.Optional("length"): cv.positive_int,
         probatio.Optional("decade"): cv.positive_int,
+        probatio.Optional("language"): cv.matches_regex(r"^[a-z]{2}$"),
         probatio.Optional("unwatched", default=False): cv.boolean,
     }
 )
@@ -62,7 +63,9 @@ def _shown(movie: dict[str, Any]) -> dict[str, Any]:
 
 async def _pick(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
-    filters = {key: call.data[key] for key in ("genre", "length", "decade", "unwatched") if key in call.data}
+    filters = {
+        key: call.data[key] for key in ("genre", "length", "decade", "language", "unwatched") if key in call.data
+    }
     as_id = _person_id(coordinator, call.data.get("person"))
     try:
         answer = await coordinator.api.pick(filters, together=call.data["together"], as_id=as_id)

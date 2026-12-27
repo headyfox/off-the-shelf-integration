@@ -39,6 +39,11 @@ def clean_url(typed: str) -> str:
     return str(url.origin())
 
 
+def which(movies: list[str]) -> dict[str, Any]:
+    """One movie, or a few to choose from, as the app expects them."""
+    return {"movies": movies} if len(movies) > 1 else {"movie": movies[0]}
+
+
 class OffTheShelf:
     """One container, as seen with one key: its owner's, or one for everyone who picks together."""
 
@@ -111,19 +116,42 @@ class OffTheShelf:
         query = {"ids": ",".join(ids)} | ({"tmdb": tmdb} if tmdb else {})
         return (await self._ask("trailer", None, as_id, **query)).get("id")
 
-    async def pick(self, filters: dict[str, Any], *, together: bool, as_id: str | None = None) -> dict[str, Any]:
-        """Pick a movie. as_id is who for, with a key for everyone. Otherwise it's for the key's owner."""
-        return await self._ask("pick", {"filters": filters} | ({"who": "together"} if together else {}), as_id)
+    async def pick(
+        self,
+        filters: dict[str, Any],
+        *,
+        together: bool,
+        count: int = 1,
+        leave_out: list[dict[str, str]] | None = None,
+        as_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Pick a movie, or a few. as_id is who for, with a key for everyone. Otherwise it's for the key's owner."""
+        body = {"filters": filters} | ({"who": "together"} if together else {})
+        body |= ({"count": count} if count > 1 else {}) | ({"not": leave_out} if leave_out else {})
+        return await self._ask("pick", body, as_id)
+
+    async def credits(self, movie: str, *, as_id: str | None = None) -> dict[str, Any]:
+        """Who directed a movie, and who's in it."""
+        return await self._ask("credits", None, as_id, movie=movie)
 
     async def options(self, *, together: bool, as_id: str | None = None) -> dict[str, Any]:
-        """The genres and decades to choose from."""
+        """The genres, decades and languages to choose from."""
         return await self._ask("options", None, as_id, **({"who": "together"} if together else {}))
 
     async def send(
-        self, to: str, movie: str, filters: dict[str, Any], *, specific: bool = False, as_id: str | None = None
+        self,
+        to: str,
+        movies: list[str],
+        filters: dict[str, Any],
+        *,
+        specific: bool = False,
+        as_id: str | None = None,
     ) -> None:
-        """Send someone a movie to vote on. specific: it was searched for, so a no doesn't bring up another."""
-        body = {"to": to, "movie": movie, "filters": filters} | ({"specific": True} if specific else {})
+        """Send someone a movie to vote on, or a few to choose from.
+
+        specific: it was searched for, so a no doesn't bring up another.
+        """
+        body = {"to": to, "filters": filters} | which(movies) | ({"specific": True} if specific else {})
         await self._ask("votes/send", body, as_id)
 
     async def search(self, query: str, *, as_id: str | None = None) -> dict[str, Any]:

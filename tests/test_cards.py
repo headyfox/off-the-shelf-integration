@@ -69,11 +69,55 @@ async def test_picking_and_sending(hass, ask, answers, hass_admin_user, aioclien
     assert (await client.get(shown["backdrop"].partition("?")[0])).status == 401, "only with the signed address"
 
     aioclient_mock.get(f"{URL}/api/options", json={"genres": ["Comedy"], "decades": [1990]})
-    assert await ask("options", person=SAM) == {"genres": ["Comedy"], "decades": [1990]}
+    assert await ask("options", person=SAM) == {"genres": ["Comedy"], "decades": [1990], "languages": []}
     aioclient_mock.post(f"{URL}/api/votes/send", json={"votes": []})
     assert await ask("send", person=SAM, to=ALEX, movie="m1") == {}
     sent = next(call for call in aioclient_mock.mock_calls if call[1].path == "/api/votes/send")
     assert (sent[1].query, sent[2]) == ({"as": SAM}, {"to": ALEX, "movie": "m1", "filters": {}})
+
+
+async def test_three_at_a_time(hass, ask, hass_admin_user, aioclient_mock):
+    """Pick three in a language, swap one, look closer, and send them all."""
+    hass_admin_user.name = "Sam"
+    three = [MOVIE | {"id": f"m{n}", "poster": f"api/poster/{SAM}/m{n}?tag=x"} for n in (1, 2, 3)]
+    aioclient_mock.post(f"{URL}/api/pick", json={"movie": three[0], "movies": three, "problem": "", "trouble": ""})
+    answer = await ask("pick", person=SAM, count=3, filters={"language": "en"})
+    assert aioclient_mock.mock_calls[-1][2] == {"filters": {"language": "en"}, "count": 3}
+    assert [movie["id"] for movie in answer["movies"]] == ["m1", "m2", "m3"]
+    assert all(movie["poster"].startswith(f"/api/{DOMAIN}/picture/") for movie in answer["movies"])
+
+    shown = [{"id": "m1", "tmdb": "5"}, {"id": "m2", "tmdb": None}]
+    await ask("pick", person=SAM, **{"not": shown})
+    assert aioclient_mock.mock_calls[-1][2] == {"filters": {}, "not": shown}
+    assert (await ask("pick", person=SAM, count=50))["code"] == "invalid_format"
+
+    cast = [{"name": "Priya Anand", "role": "Nora"}]
+    aioclient_mock.get(f"{URL}/api/credits", json={"directors": ["June Castellan"], "cast": cast})
+    assert await ask("credits", person=SAM, movie="m1") == {"directors": ["June Castellan"], "cast": ["Priya Anand"]}
+    assert calls_now(aioclient_mock, "/api/credits").query == {"as": SAM, "movie": "m1"}
+
+    aioclient_mock.post(f"{URL}/api/votes/send", json={"votes": []})
+    aioclient_mock.post(f"{URL}/api/polls/start", json={"polls": []})
+    assert await ask("send", person=SAM, to=ALEX, movies=["m1", "m2", "m3"], specific=True) == {}
+    assert await ask("start_poll", person=SAM, to=[ALEX], movies=["m1", "m2", "m3"], specific=True) == {}
+    sent = {call[1].path: call[2] for call in aioclient_mock.mock_calls}
+    assert sent["/api/votes/send"] == {"to": ALEX, "movies": ["m1", "m2", "m3"], "filters": {}, "specific": True}
+    assert (sent["/api/polls/start"]["movies"], "movie" in sent["/api/polls/start"]) == (["m1", "m2", "m3"], False)
+    assert (await ask("send", person=SAM, to=ALEX))["message"] == "Choose a movie to send."
+    assert (await ask("send", person=SAM, to=ALEX, movies=["1", "2", "3", "4"]))["code"] == "invalid_format"
+
+
+async def test_languages_and_older_apps(hass, ask, hass_admin_user, aioclient_mock):
+    """Newer apps have languages to choose from. Older ones only pick one movie, and don't know who's in it."""
+    hass_admin_user.name = "Sam"
+    languages = [{"code": "en", "name": "English"}]
+    aioclient_mock.get(f"{URL}/api/options", json={"genres": [], "decades": [], "languages": languages})
+    assert (await ask("options", person=SAM))["languages"] == languages
+    aioclient_mock.post(f"{URL}/api/pick", json={"movie": MOVIE})
+    answer = await ask("pick", person=SAM, count=3)
+    assert (answer["movie"]["id"], answer["movies"]) == (MOVIE["id"], None)
+    aioclient_mock.get(f"{URL}/api/credits", json={"error": "Not found"}, status=404)
+    assert await ask("credits", person=SAM, movie="m1") == {"directors": [], "cast": []}
 
 
 async def test_only_pictures_are_passed_on(hass, ask, hass_admin_user, aioclient_mock, hass_client_no_auth):

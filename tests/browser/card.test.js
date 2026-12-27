@@ -145,6 +145,30 @@ test('searching and requesting', async () => {
   await page.screenshot({path: 'search.png'});
 });
 
+test('three at a time, in one language', async () => {
+  const {page, card} = await open(sam, {width: 390, height: 844});
+  await card.getByRole('button', {name: 'Just me'}).click();
+  await card.getByLabel('Original language').selectOption({label: 'English'});
+  await card.getByLabel('How many at a time').selectOption({label: 'three movies'});
+  await card.getByRole('button', {name: /^Pick/}).click();
+  const names = card.locator('.three strong'), idle = card.locator('ha-card:not(.busy)');
+  await names.nth(2).waitFor(); await idle.waitFor();
+  const before = await names.allInnerTexts(); assert.equal(before.length, 3);
+  await page.screenshot({path: 'three.png'});
+  await card.getByRole('button', {name: `Swap ${before[1]} for another movie`}).click();
+  await names.nth(1).filter({hasNotText: before[1]}).waitFor(); await idle.waitFor();
+  const now = await names.allInnerTexts(); assert.deepEqual([now[0], now[2]], [before[0], before[2]]);
+  await card.locator('.three .open').first().click();
+  await card.locator('h2', {hasText: now[0]}).waitFor(); await page.screenshot({path: 'closer.png'});
+  await card.getByRole('button', {name: 'All three'}).click();
+  await card.getByRole('button', {name: 'Send all three to Alex'}).click(); await card.getByText('Sent to Alex.').waitFor();
+  const {votes} = await shelf('votes', alex), sent = votes.find(v => v.options?.length === 3);
+  assert.deepEqual(sent.options.map(m => m.title), now);
+  await page.reload(); await card.locator('.filters').waitFor();
+  assert.deepEqual([await card.getByLabel('How many at a time').inputValue(), await card.getByLabel('Original language').inputValue()], ['3', 'en'], 'remembered');
+  await shelf('votes/answer', alex, {id: sent.id, movie: null, yes: false});
+});
+
 test('group polls', async () => {
   const {page} = await open(tablet, {width: 820, height: 900});
   const call = await socket(sam.access_token);
