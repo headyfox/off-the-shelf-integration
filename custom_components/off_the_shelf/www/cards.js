@@ -17,6 +17,20 @@ const TOGETHER = 'together', all = to => to === 'everyone';
 const unowned = m => !!m?.tmdb && Array.isArray(m.services) && !m.services.length;
 const requestText = r => r.state === 'asking' ? 'Requesting…' : r.state === 'available' ? 'Already in Seerr' : r.state === 'requested' ? (r.waiting ? 'Waiting for approval' : 'Requested') : 'Request';
 
+// The ratings from IMDb and Rotten Tomatoes, which the app gets through Seerr. Each movie is looked up once while the page is open.
+const ratings = new Map();
+async function showRatings(line, m, ask){
+  const id = m?.tmdb ? String(m.tmdb) : '';
+  if (line.dataset.tmdb === id) return;
+  line.dataset.tmdb = id; line.replaceChildren(); line.hidden = true;
+  if (!id) return;
+  if (!ratings.has(id)) ratings.set(id, ask('ratings', id).catch(() => { ratings.delete(id); return {}; }));
+  const {imdb, rt} = await ratings.get(id);
+  if (line.dataset.tmdb !== id) return;
+  line.replaceChildren(...[imdb != null && ['IMDb', imdb.toFixed(1)], rt != null && ['Rotten Tomatoes', `${rt}%`]].filter(Boolean).map(([site, score]) => el('span', {}, `${site} `, el('strong', {textContent: score}))));
+  line.hidden = !line.children.length;
+}
+
 const STYLE = `
   :host{display:block;height:100%;color:var(--primary-text-color)}
   ha-card{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-height:300px;box-sizing:border-box;overflow:hidden;container-type:inline-size;isolation:isolate}
@@ -31,6 +45,10 @@ const STYLE = `
   h2{margin:0;font-size:clamp(26px,8cqw,48px);line-height:1.04;font-weight:800;letter-spacing:-.03em;text-wrap:balance;overflow-wrap:anywhere;outline:none}
   p{margin:0;line-height:1.45;max-width:64ch}
   .facts{font-weight:600}
+  .ratings{display:flex;flex-wrap:wrap;gap:0 16px}
+  .ratings span{white-space:nowrap}
+  .three .ratings{margin-top:4px;font-size:14px;font-weight:400;line-height:1.35}
+  .three .ratings strong{display:inline}
   .overview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
   .overview.all{-webkit-line-clamp:none}
   .row{display:flex;flex-wrap:wrap;gap:8px}
@@ -49,7 +67,7 @@ const STYLE = `
   .movie option{background:#14161b;color:#fff}
   .says:empty{display:none}
   .credit{font-size:12px;opacity:.75}
-  .busy .three,.busy .art,.busy h2,.busy .facts,.busy .overview{opacity:.45}
+  .busy .three,.busy .art,.busy h2,.busy .facts,.busy .ratings,.busy .overview{opacity:.45}
   .search{display:flex;flex-direction:column;gap:10px;width:100%}
   .search .row{flex-wrap:nowrap}
   .search input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;padding:0 12px;border:2px solid currentColor;border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color);font:inherit}
@@ -107,7 +125,7 @@ class OffTheShelfPicker extends HTMLElement {
     const p = this.#parts = {
       art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}),
       who: el('div', {className: 'who', role: 'group', ariaLabel: 'Who’s picking'}), space: el('div', {className: 'space'}),
-      title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}), overview: el('p', {className: 'overview'}),
+      title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}), ratings: el('p', {className: 'ratings', hidden: true}), overview: el('p', {className: 'overview'}),
       credits: el('p', {hidden: true}), three: el('ul', {className: 'three', hidden: true}),
       says: el('p', {className: 'says', role: 'status'}),
       back: el('button', {type: 'button', textContent: 'All three', hidden: true, onclick: () => this.#back()}),
@@ -131,7 +149,7 @@ class OffTheShelfPicker extends HTMLElement {
     p.search = el('div', {className: 'search', hidden: true}, el('div', {className: 'row'}, p.query, el('button', {type: 'button', textContent: 'Close', onclick: () => this.#closeSearch()})), p.found, p.results);
     p.query.oninput = () => { clearTimeout(this.#typing); this.#typing = setTimeout(() => this.#search(), 400); };
     p.query.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(this.#typing); this.#search(); } if (e.key === 'Escape') this.#closeSearch(); };
-    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.overview, p.credits, p.three, p.says,
+    p.card = el('ha-card', {}, p.art, p.shade, p.who, el('div', {className: 'inside'}, p.space, p.title, p.facts, p.ratings, p.overview, p.credits, p.three, p.says,
       el('div', {className: 'row'}, p.pick, p.back, p.swap, p.find, p.open, p.trailer, p.request, p.send), p.search, p.filters, p.credit));
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE}), p.card);
   }
@@ -317,14 +335,17 @@ class OffTheShelfPicker extends HTMLElement {
     const place = unowned(m) ? 'not in your library' : m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in your library';
     return [m.year, m.minutes && time(m.minutes), m.rating, place, m.watched && (watching > 1 && seen.length ? `watched by ${and(seen)}` : 'watched before')].filter(Boolean).join(', ');
   }
+  #rate(line, m){ const person = this.#person; showRatings(line, person && m, (type, tmdb) => this.#ask(type, {person: person.id, tmdb})); }
   // One of the three: tap it for a closer look, or swap it
   #oneOf(m){
     const picture = m.poster ? el('img', {src: m.poster.replace('/w780/', '/w500/'), alt: ''}) : el('div', {className: 'blank'});
     if (m.poster) picture.onerror = () => picture.replaceWith(el('div', {className: 'blank'}));
     const place = m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : this.#person?.services.length ? 'in the library' : '';
+    const scores = el('span', {className: 'ratings', hidden: true});
+    this.#rate(scores, m);
     return el('li', {},
       el('button', {type: 'button', className: 'open', onclick: () => this.#look(m)}, picture,
-        el('span', {}, el('strong', {textContent: m.title}), el('small', {textContent: [m.year, m.minutes && time(m.minutes), place, m.watched && 'watched before'].filter(Boolean).join(', ')}))),
+        el('span', {}, el('strong', {textContent: m.title}), el('small', {textContent: [m.year, m.minutes && time(m.minutes), place, m.watched && 'watched before'].filter(Boolean).join(', ')}), scores)),
       el('button', {type: 'button', className: 'swap', textContent: 'Swap', ariaLabel: `Swap ${m.title} for another movie`, onclick: () => this.#swap(m)}));
   }
   #fill(select, choices, value){
@@ -351,7 +372,7 @@ class OffTheShelfPicker extends HTMLElement {
     p.who.hidden = choices.length < 2; p.space.hidden = p.who.hidden && !m;
 
     p.title.textContent = m ? m.title : trio ? (trio.length > 1 ? 'Which one tonight?' : 'Only one matches') : s.problem ? 'Nothing to show' : 'What should we watch?';
-    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
+    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m; this.#rate(p.ratings, m);
     p.overview.textContent = m?.overview || ''; p.overview.hidden = !m?.overview || this.#config.overview === false;
     p.overview.classList.toggle('all', looking);
     p.three.hidden = !trio;
@@ -516,7 +537,7 @@ class OffTheShelfVote extends HTMLElement {
   }
   // A group poll: answering it, taking a turn after a tie, or where it stands
   #drawPoll(q){
-    const p = this.#parts, title = q.options ? and(q.options.map(m => m.title)) : q.movie?.title || '';
+    const p = this.#parts, title = q.options && q.state !== 'agreed' ? and(q.options.map(m => m.title)) : q.movie?.title || '';
     const left = q.deadline ? `${Math.max(1, Math.ceil((q.deadline - Date.now()) / 60000))} min left` : '';
     const voting = q.state === 'open' && q.phase === 'voting', toAnswer = voting && q.answer === 'waiting';
     const pass = {text: q.next ? `Pass to ${q.next}` : 'Pass', run: () => this.#pollAct(q, 'pass')};
@@ -536,7 +557,7 @@ class OffTheShelfVote extends HTMLElement {
     p.ask.hidden = !p.ask.textContent;
     p.title.textContent = q.state === 'ended' ? ({cancelled: `${q.by} cancelled the poll`, passed: `Most of you passed on ${title}`, 'no-movie': 'No movie tonight'}[q.reason] || 'The poll has ended')
       : q.my_turn ? (q.phase === 'cycle' ? 'Pick again, pass it on, or end for tonight' : 'You pick what’s next') : several ? 'Which would you watch?' : title;
-    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
+    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m; this.#rate(p.ratings, m, q.person);
     p.overview.hidden = true;
     p.says.textContent = this.#says || (several ? 'Tap every one you’d watch.' : '');
     p.credit.hidden = !m?.services;
@@ -578,13 +599,13 @@ class OffTheShelfVote extends HTMLElement {
       chips: el('div', {className: 'chips', hidden: true}),
       art: el('img', {className: 'art', alt: '', hidden: true}), shade: el('div', {className: 'shade', hidden: true}), turn: el('div', {className: 'turn'}),
       quietIcon: el('ha-icon'), quietText: el('p'),
-      space: el('div', {className: 'space'}), ask: el('p', {className: 'ask'}), title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}),
+      space: el('div', {className: 'space'}), ask: el('p', {className: 'ask'}), title: el('h2', {tabIndex: -1}), facts: el('p', {className: 'facts'}), ratings: el('p', {className: 'ratings', hidden: true}),
       overview: el('p', {className: 'overview'}), choices: el('div', {className: 'choices'}), says: el('p', {className: 'says', role: 'status'}), buttons: el('div', {className: 'row'}),
       credit: el('p', {className: 'credit', textContent: 'Streaming availability from JustWatch, details from TMDB.'}),
     };
     p.art.onerror = () => { p.art.hidden = true; };
     p.quiet = el('div', {className: 'quiet'}, p.quietIcon, p.quietText);
-    p.inside = el('div', {className: 'inside'}, p.space, p.ask, p.title, p.chips, p.facts, p.overview, p.choices, p.says, p.buttons, p.credit);
+    p.inside = el('div', {className: 'inside'}, p.space, p.ask, p.title, p.chips, p.facts, p.ratings, p.overview, p.choices, p.says, p.buttons, p.credit);
     p.card = el('ha-card', {}, p.art, p.shade, p.turn, p.quiet, p.inside);
     this.attachShadow({mode: 'open'}).append(el('style', {textContent: STYLE + VOTE_STYLE}), p.card);
   }
@@ -592,6 +613,7 @@ class OffTheShelfVote extends HTMLElement {
     const place = unowned(m) ? 'not in your library' : m.services ? `on ${and(m.services)}` : m.from ? `in ${m.from}’s library` : 'in the library';
     return [m.year, m.minutes && time(m.minutes), m.rating, place].filter(Boolean).join(', ');
   }
+  #rate(line, m, person){ showRatings(line, m, (type, tmdb) => this.#ask(type, {person, tmdb})); }
   #buttons(list){
     const key = JSON.stringify(list.map(b => [b.text, b.href || '', !!b.main]));
     const p = this.#parts;
@@ -636,7 +658,7 @@ class OffTheShelfVote extends HTMLElement {
       several ? '' : this.#looking ? `One of ${v.with}’s ideas` : v.wanted ? `${v.with} wants to watch this` : 'How about this one?';
     p.ask.hidden = !p.ask.textContent;
     p.title.textContent = several ? `${v.with} has ${v.options.length} ideas for tonight` : v.state === 'none' ? `${who} didn’t find a match` : m?.title || '';
-    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m;
+    p.facts.textContent = m ? this.#facts(m) : ''; p.facts.hidden = !m; this.#rate(p.ratings, m, v.person);
     p.overview.textContent = m?.overview || ''; p.overview.hidden = !m?.overview;
     p.says.textContent = this.#says;
     p.credit.hidden = !m?.services;

@@ -364,6 +364,24 @@ async def _seerr(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> di
 
 @websocket_api.websocket_command(
     {
+        probatio.Required("type"): f"{DOMAIN}/ratings",
+        probatio.Required("person"): str,
+        probatio.Required("tmdb"): TMDB_ID,
+    }
+)
+@websocket_api.async_response
+@_as_person
+async def _ratings(hass: HomeAssistant, person: Person, msg: dict[str, Any]) -> dict[str, Any]:
+    """From IMDb and Rotten Tomatoes. Nothing to say without Seerr, or with an older app."""
+    try:
+        found = await person.coordinator.api.ratings(msg["tmdb"], as_id=person.as_id)
+    except OffTheShelfError:
+        found = {}
+    return {"imdb": found.get("imdb"), "rt": found.get("rt")}
+
+
+@websocket_api.websocket_command(
+    {
         probatio.Required("type"): f"{DOMAIN}/request",
         probatio.Required("person"): str,
         probatio.Required("tmdb"): TMDB_ID,
@@ -437,6 +455,6 @@ async def _start_poll(hass: HomeAssistant, person: Person, msg: dict[str, Any]) 
 def add_commands(hass: HomeAssistant) -> None:
     """Let the cards ask."""
     commands = (_people, _options, _pick, _send, _votes, _answer, _end, _trailer, _search, _seerr, _request)
-    commands += (_poll_action, _start_poll, _credits)
+    commands += (_poll_action, _start_poll, _credits, _ratings)
     for command in commands:
         websocket_api.async_register_command(hass, command)

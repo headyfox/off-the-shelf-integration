@@ -298,6 +298,18 @@ async def test_searching_and_requesting(hass, ask, hass_admin_user, aioclient_mo
     assert (await ask("seerr", person=SAM, tmdb="5; drop"))["code"] == "invalid_format"
 
 
+async def test_ratings(hass, ask, hass_admin_user, aioclient_mock):
+    """Passed on, and left out with an older app."""
+    hass_admin_user.name = "Sam"
+    aioclient_mock.get(f"{URL}/api/ratings", json={"imdb": 7.8, "rt": None})
+    assert await ask("ratings", person=SAM, tmdb="603") == {"imdb": 7.8, "rt": None}
+    assert calls_now(aioclient_mock, "/api/ratings").query == {"as": SAM, "tmdb": "603"}
+    assert (await ask("ratings", person=SAM, tmdb="x"))["code"] == "invalid_format"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{URL}/api/ratings", json={"error": "Not found"}, status=404)
+    assert await ask("ratings", person=SAM, tmdb="603") == {"imdb": None, "rt": None}
+
+
 async def test_older_apps_and_no_seerr(hass, ask, hass_admin_user, aioclient_mock):
     """No Request button, rather than an error."""
     hass_admin_user.name = "Sam"
