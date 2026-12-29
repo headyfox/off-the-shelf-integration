@@ -191,6 +191,7 @@ test('group polls', async () => {
   assert.deepEqual((await shelf('votes', kim)).polls, []);
 
   // with three to choose from, tonight's movie is the one that won
+  await vote.getByText('No votes going on.').waitFor();
   const {movies} = await shelf('pick', samShelf, {count: 3, filters: {where: ['library']}});
   const {polls: [poll]} = await shelf('polls/start', samShelf, {to: ids, movies: movies.map(m => m.id), minutes: 15, filters: {}});
   for (const session of [samShelf, alex, kim]) await shelf('polls/answer', session, {id: poll.id, picks: [movies[1].id]});
