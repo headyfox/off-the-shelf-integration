@@ -38,8 +38,6 @@ It picks a movie, remembers your filters, and can send the movie to someone to v
 
 To see three at a time, change **one movie** to **three movies** in the sentence. Tap one for a closer look, with the director and cast, swap the ones you don't fancy, or send all three to someone to choose from.
 
-With Seerr connected, movies on both cards show their IMDb and Rotten Tomatoes ratings, where they have them. This part is in the beta, and needs Off the Shelf 0.6.0-beta.6 or newer.
-
 You can also choose the language movies were made in, such as **English**. This part is in the beta, and needs Off the Shelf 0.6.0-beta.5 or newer with a TMDB key.
 
 With Seerr connected in Off the Shelf, a movie you don't have gets a **Request** button when picking for yourself. Picking together, it's on the vote card once you've both said yes. Requests go in under the person's own Seerr account.

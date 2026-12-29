@@ -162,10 +162,6 @@ class OffTheShelf:
         """Whether Seerr has a movie. state is None when Seerr isn't connected."""
         return await self._ask("seerr", None, as_id, tmdb=tmdb)
 
-    async def ratings(self, tmdb: str, *, as_id: str | None = None) -> dict[str, Any]:
-        """A movie's IMDb and Rotten Tomatoes ratings. None for one that isn't known."""
-        return await self._ask("ratings", None, as_id, tmdb=tmdb)
-
     async def request(self, tmdb: str, *, as_id: str | None = None) -> dict[str, Any]:
         """Request a movie in Seerr, as the person."""
         return await self._ask("seerr/request", {"tmdb": int(tmdb)}, as_id)

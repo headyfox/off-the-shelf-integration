@@ -140,8 +140,6 @@ test('searching and requesting', async () => {
   await card.locator('.results button', {hasText: wanted.title}).first().click();
   await card.locator('h2', {hasText: wanted.title}).waitFor();
   assert.match(await card.locator('.facts').innerText(), /not in your library/);
-  // the demo's Seerr has no ratings for one movie in every four
-  if (+wanted.tmdb % 4) await card.locator('p.ratings', {hasText: /IMDb \d\.\d/}).waitFor();
   await card.getByRole('button', {name: 'Request', exact: true}).click();
   await card.getByRole('button', {name: /Waiting for approval|Requested/}).waitFor();
   await page.screenshot({path: 'search.png'});
@@ -153,7 +151,7 @@ test('three at a time, in one language', async () => {
   await card.getByLabel('Original language').selectOption({label: 'English'});
   await card.getByLabel('How many at a time').selectOption({label: 'three movies'});
   await card.getByRole('button', {name: /^Pick/}).click();
-  const names = card.locator('.three .open > span > strong'), idle = card.locator('ha-card:not(.busy)');
+  const names = card.locator('.three strong'), idle = card.locator('ha-card:not(.busy)');
   await names.nth(2).waitFor(); await idle.waitFor();
   const before = await names.allInnerTexts(); assert.equal(before.length, 3);
   await page.screenshot({path: 'three.png'});
